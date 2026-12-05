@@ -1,0 +1,1894 @@
+{
+  "format": "avfs-film",
+  "version": 1,
+  "title": "The Long Way Home",
+  "fps": 24,
+  "scenes": [
+    {
+      "id": "living_room_01",
+      "duration": 60.5,
+      "set": {
+        "asset": "sets.modern_living_room",
+        "units": "meters",
+        "origin": "room_center"
+      },
+      "props": [
+        {
+          "id": "sofa",
+          "asset": "props.sofa_gray",
+          "transform": {
+            "position": [
+              0.0,
+              0.0,
+              0.9
+            ],
+            "rotation": [
+              0.0,
+              180.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "id": "coffee-table",
+          "asset": "props.coffee_table_wood",
+          "transform": {
+            "position": [
+              0.0,
+              0.0,
+              -0.7
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "id": "door",
+          "asset": "props.door_white",
+          "transform": {
+            "position": [
+              2.6,
+              0.0,
+              1.6
+            ],
+            "rotation": [
+              0.0,
+              90.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "id": "lamp",
+          "asset": "props.floor_lamp",
+          "transform": {
+            "position": [
+              -1.6,
+              0.0,
+              1.2
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      ],
+      "actors": [
+        {
+          "id": "maya",
+          "asset": "actors.female_base",
+          "display_name": "Maya",
+          "action_tracks": [
+            {
+              "clip": "sit",
+              "start": 0.0,
+              "end": 2.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "look_at",
+              "start": 5.0,
+              "end": 7.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "walk",
+              "start": 7.5,
+              "end": 10.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": true
+            },
+            {
+              "clip": "stand_up",
+              "start": 10.5,
+              "end": 13.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "sit",
+              "start": 13.0,
+              "end": 15.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "release_hug",
+              "start": 15.5,
+              "end": 18.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "walk",
+              "start": 20.0,
+              "end": 23.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": true
+            },
+            {
+              "clip": "look_at",
+              "start": 23.0,
+              "end": 25.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "turn",
+              "start": 25.5,
+              "end": 27.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "walk",
+              "start": 27.5,
+              "end": 30.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": true
+            },
+            {
+              "clip": "reach",
+              "start": 30.5,
+              "end": 32.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "hug",
+              "start": 32.5,
+              "end": 35.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "hold_hug",
+              "start": 35.0,
+              "end": 38.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": true
+            },
+            {
+              "clip": "release_hug",
+              "start": 38.0,
+              "end": 40.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "sit",
+              "start": 40.5,
+              "end": 43.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "walk",
+              "start": 43.0,
+              "end": 46.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": true
+            },
+            {
+              "clip": "sit",
+              "start": 46.0,
+              "end": 48.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "sit",
+              "start": 51.5,
+              "end": 54.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "look_at",
+              "start": 54.0,
+              "end": 56.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "look_at",
+              "start": 56.0,
+              "end": 58.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "sit",
+              "start": 58.0,
+              "end": 60.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            }
+          ],
+          "keyframes": [
+            {
+              "time": 0.0,
+              "action": "idle",
+              "emotion": "thoughtful",
+              "transform": {
+                "position": [
+                  -0.5,
+                  0.0,
+                  0.35
+                ],
+                "rotation": [
+                  0.0,
+                  180.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "time": 2.5,
+              "action": "sit",
+              "emotion": "sad",
+              "transform": {
+                "position": [
+                  -0.5,
+                  0.0,
+                  0.35
+                ],
+                "rotation": [
+                  0.0,
+                  180.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "sofa",
+                "weight": 0.95
+              },
+              "contacts": [
+                {
+                  "effector": "both_hands",
+                  "target_id": "sofa",
+                  "weight": 0.4
+                }
+              ]
+            },
+            {
+              "time": 7.5,
+              "action": "look_at",
+              "emotion": "nervous",
+              "transform": {
+                "position": [
+                  -0.5,
+                  0.0,
+                  0.35
+                ],
+                "rotation": [
+                  0.0,
+                  180.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 10.5,
+              "action": "walk",
+              "emotion": "nervous",
+              "transform": {
+                "position": [
+                  1.312,
+                  0.0,
+                  1.082
+                ],
+                "rotation": [
+                  0.0,
+                  68.02,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 13.0,
+              "action": "stand_up",
+              "emotion": "thoughtful",
+              "transform": {
+                "position": [
+                  0.0,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  57.26,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "sofa",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 15.5,
+              "action": "sit",
+              "emotion": "nervous",
+              "transform": {
+                "position": [
+                  0.0,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  57.26,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 18.0,
+              "action": "release_hug",
+              "emotion": "hopeful",
+              "transform": {
+                "position": [
+                  -0.72,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 23.0,
+              "action": "walk",
+              "emotion": "warm",
+              "transform": {
+                "position": [
+                  -0.72,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 25.5,
+              "action": "look_at",
+              "emotion": "thoughtful",
+              "transform": {
+                "position": [
+                  -0.72,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 27.5,
+              "action": "turn",
+              "emotion": "hopeful",
+              "transform": {
+                "position": [
+                  -0.72,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 30.5,
+              "action": "walk",
+              "emotion": "hopeful",
+              "transform": {
+                "position": [
+                  -0.72,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 32.5,
+              "action": "reach",
+              "emotion": "warm",
+              "transform": {
+                "position": [
+                  -0.72,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 35.0,
+              "action": "hug",
+              "emotion": "warm",
+              "transform": {
+                "position": [
+                  -0.72,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              },
+              "contacts": [
+                {
+                  "effector": "both_hands",
+                  "target_id": "liam",
+                  "weight": 0.85
+                }
+              ]
+            },
+            {
+              "time": 38.0,
+              "action": "hold_hug",
+              "emotion": "peaceful",
+              "transform": {
+                "position": [
+                  -0.72,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              },
+              "contacts": [
+                {
+                  "effector": "both_hands",
+                  "target_id": "liam",
+                  "weight": 0.85
+                }
+              ]
+            },
+            {
+              "time": 40.5,
+              "action": "release_hug",
+              "emotion": "peaceful",
+              "transform": {
+                "position": [
+                  -1.06,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 43.0,
+              "action": "sit",
+              "emotion": "peaceful",
+              "transform": {
+                "position": [
+                  -1.06,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 46.0,
+              "action": "walk",
+              "emotion": "peaceful",
+              "transform": {
+                "position": [
+                  -0.15,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "sofa",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 48.5,
+              "action": "sit",
+              "emotion": "thoughtful",
+              "transform": {
+                "position": [
+                  -0.5,
+                  0.0,
+                  0.35
+                ],
+                "rotation": [
+                  0.0,
+                  180.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "sofa",
+                "weight": 0.95
+              },
+              "contacts": [
+                {
+                  "effector": "both_hands",
+                  "target_id": "sofa",
+                  "weight": 0.4
+                }
+              ]
+            },
+            {
+              "time": 54.0,
+              "action": "sit",
+              "emotion": "peaceful",
+              "transform": {
+                "position": [
+                  -0.5,
+                  0.0,
+                  0.35
+                ],
+                "rotation": [
+                  0.0,
+                  180.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 56.0,
+              "action": "look_at",
+              "emotion": "warm",
+              "transform": {
+                "position": [
+                  -0.5,
+                  0.0,
+                  0.35
+                ],
+                "rotation": [
+                  0.0,
+                  180.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 58.0,
+              "action": "look_at",
+              "emotion": "peaceful",
+              "transform": {
+                "position": [
+                  -0.5,
+                  0.0,
+                  0.35
+                ],
+                "rotation": [
+                  0.0,
+                  180.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 60.5,
+              "action": "sit",
+              "emotion": "peaceful",
+              "transform": {
+                "position": [
+                  -0.5,
+                  0.0,
+                  0.35
+                ],
+                "rotation": [
+                  0.0,
+                  180.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "liam",
+                "weight": 0.95
+              }
+            }
+          ]
+        },
+        {
+          "id": "liam",
+          "asset": "actors.male_base",
+          "display_name": "Liam",
+          "action_tracks": [
+            {
+              "clip": "sit",
+              "start": 2.5,
+              "end": 5.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "look_at",
+              "start": 5.0,
+              "end": 7.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "walk",
+              "start": 7.5,
+              "end": 10.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": true
+            },
+            {
+              "clip": "stand_up",
+              "start": 10.5,
+              "end": 13.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "sit",
+              "start": 13.0,
+              "end": 15.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "turn",
+              "start": 15.5,
+              "end": 18.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "look_at",
+              "start": 18.0,
+              "end": 20.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "walk",
+              "start": 20.0,
+              "end": 23.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": true
+            },
+            {
+              "clip": "look_at",
+              "start": 23.0,
+              "end": 25.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "turn",
+              "start": 25.5,
+              "end": 27.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "walk",
+              "start": 27.5,
+              "end": 30.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": true
+            },
+            {
+              "clip": "reach",
+              "start": 30.5,
+              "end": 32.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "hug",
+              "start": 32.5,
+              "end": 35.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "hold_hug",
+              "start": 35.0,
+              "end": 38.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": true
+            },
+            {
+              "clip": "release_hug",
+              "start": 38.0,
+              "end": 40.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "sit",
+              "start": 40.5,
+              "end": 43.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "sit",
+              "start": 46.0,
+              "end": 48.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "walk",
+              "start": 48.5,
+              "end": 51.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": true
+            },
+            {
+              "clip": "sit",
+              "start": 51.5,
+              "end": 54.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "look_at",
+              "start": 54.0,
+              "end": 56.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "look_at",
+              "start": 56.0,
+              "end": 58.0,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            },
+            {
+              "clip": "sit",
+              "start": 58.0,
+              "end": 60.5,
+              "blend_in": 0.25,
+              "blend_out": 0.25,
+              "loop": false
+            }
+          ],
+          "keyframes": [
+            {
+              "time": 0.0,
+              "action": "idle",
+              "emotion": "thoughtful",
+              "transform": {
+                "position": [
+                  1.6,
+                  0.0,
+                  1.1
+                ],
+                "rotation": [
+                  0.0,
+                  63.43,
+                  0.0
+                ]
+              }
+            },
+            {
+              "time": 5.0,
+              "action": "sit",
+              "emotion": "nervous",
+              "transform": {
+                "position": [
+                  2.1,
+                  0.0,
+                  1.4
+                ],
+                "rotation": [
+                  0.0,
+                  180.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "door",
+                "weight": 0.95
+              },
+              "contacts": [
+                {
+                  "effector": "both_hands",
+                  "target_id": "door",
+                  "weight": 0.4
+                }
+              ]
+            },
+            {
+              "time": 7.5,
+              "action": "look_at",
+              "emotion": "nervous",
+              "transform": {
+                "position": [
+                  2.1,
+                  0.0,
+                  1.4
+                ],
+                "rotation": [
+                  0.0,
+                  180.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 10.5,
+              "action": "walk",
+              "emotion": "nervous",
+              "transform": {
+                "position": [
+                  2.1,
+                  0.0,
+                  1.4
+                ],
+                "rotation": [
+                  0.0,
+                  -111.98,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 13.0,
+              "action": "stand_up",
+              "emotion": "thoughtful",
+              "transform": {
+                "position": [
+                  0.0,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "sofa",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 15.5,
+              "action": "sit",
+              "emotion": "nervous",
+              "transform": {
+                "position": [
+                  0.0,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 18.0,
+              "action": "turn",
+              "emotion": "hopeful",
+              "transform": {
+                "position": [
+                  0.0,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  -130.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 20.0,
+              "action": "look_at",
+              "emotion": "sad",
+              "transform": {
+                "position": [
+                  0.0,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  -130.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "coffee-table",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 23.0,
+              "action": "walk",
+              "emotion": "warm",
+              "transform": {
+                "position": [
+                  0.0,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  -90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 25.5,
+              "action": "look_at",
+              "emotion": "thoughtful",
+              "transform": {
+                "position": [
+                  0.0,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  -90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 27.5,
+              "action": "turn",
+              "emotion": "hopeful",
+              "transform": {
+                "position": [
+                  0.0,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  -90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 30.5,
+              "action": "walk",
+              "emotion": "hopeful",
+              "transform": {
+                "position": [
+                  0.0,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  -90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 32.5,
+              "action": "reach",
+              "emotion": "warm",
+              "transform": {
+                "position": [
+                  0.0,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  -90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 35.0,
+              "action": "hug",
+              "emotion": "warm",
+              "transform": {
+                "position": [
+                  -0.34,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  -90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              },
+              "contacts": [
+                {
+                  "effector": "both_hands",
+                  "target_id": "maya",
+                  "weight": 0.85
+                }
+              ]
+            },
+            {
+              "time": 38.0,
+              "action": "hold_hug",
+              "emotion": "peaceful",
+              "transform": {
+                "position": [
+                  -0.34,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  -90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              },
+              "contacts": [
+                {
+                  "effector": "both_hands",
+                  "target_id": "maya",
+                  "weight": 0.85
+                }
+              ]
+            },
+            {
+              "time": 40.5,
+              "action": "release_hug",
+              "emotion": "peaceful",
+              "transform": {
+                "position": [
+                  -0.34,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  -90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 43.0,
+              "action": "sit",
+              "emotion": "peaceful",
+              "transform": {
+                "position": [
+                  -0.34,
+                  0.0,
+                  0.05
+                ],
+                "rotation": [
+                  0.0,
+                  -90.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 48.5,
+              "action": "sit",
+              "emotion": "thoughtful",
+              "transform": {
+                "position": [
+                  -0.5,
+                  0.0,
+                  0.35
+                ],
+                "rotation": [
+                  0.0,
+                  180.0,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "sofa",
+                "weight": 0.95
+              },
+              "contacts": [
+                {
+                  "effector": "both_hands",
+                  "target_id": "sofa",
+                  "weight": 0.4
+                }
+              ]
+            },
+            {
+              "time": 51.5,
+              "action": "walk",
+              "emotion": "warm",
+              "transform": {
+                "position": [
+                  -0.129,
+                  0.0,
+                  0.127
+                ],
+                "rotation": [
+                  0.0,
+                  120.83,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "sofa",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 54.0,
+              "action": "sit",
+              "emotion": "peaceful",
+              "transform": {
+                "position": [
+                  -0.129,
+                  0.0,
+                  0.127
+                ],
+                "rotation": [
+                  0.0,
+                  120.83,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 56.0,
+              "action": "look_at",
+              "emotion": "warm",
+              "transform": {
+                "position": [
+                  -0.129,
+                  0.0,
+                  0.127
+                ],
+                "rotation": [
+                  0.0,
+                  120.83,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 58.0,
+              "action": "look_at",
+              "emotion": "peaceful",
+              "transform": {
+                "position": [
+                  -0.129,
+                  0.0,
+                  0.127
+                ],
+                "rotation": [
+                  0.0,
+                  120.83,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            },
+            {
+              "time": 60.5,
+              "action": "sit",
+              "emotion": "peaceful",
+              "transform": {
+                "position": [
+                  -0.129,
+                  0.0,
+                  0.127
+                ],
+                "rotation": [
+                  0.0,
+                  120.83,
+                  0.0
+                ]
+              },
+              "gaze": {
+                "target": "maya",
+                "weight": 0.95
+              }
+            }
+          ]
+        }
+      ],
+      "shots": [
+        {
+          "id": "shot-01-establishing",
+          "start": 0.0,
+          "end": 2.5,
+          "camera": {
+            "position": [
+              0.0,
+              2.15,
+              -3.5
+            ],
+            "target": [
+              0.0,
+              1.0,
+              0.4
+            ],
+            "lens_mm": 28.0
+          }
+        },
+        {
+          "id": "shot-02-wide",
+          "start": 2.5,
+          "end": 5.0,
+          "camera": {
+            "position": [
+              0.8,
+              1.75,
+              -2.8
+            ],
+            "target": [
+              0.8,
+              1.05,
+              0.875
+            ],
+            "lens_mm": 35.0
+          }
+        },
+        {
+          "id": "shot-03-over_the_shoulder",
+          "start": 5.0,
+          "end": 7.5,
+          "camera": {
+            "position": [
+              2.738,
+              1.56,
+              0.85
+            ],
+            "target": [
+              -0.5,
+              1.42,
+              0.35
+            ],
+            "lens_mm": 65.0
+          }
+        },
+        {
+          "id": "shot-04-wide",
+          "start": 7.5,
+          "end": 10.5,
+          "camera": {
+            "position": [
+              1.706,
+              1.75,
+              -2.8
+            ],
+            "target": [
+              1.706,
+              1.05,
+              1.241
+            ],
+            "lens_mm": 35.0
+          }
+        },
+        {
+          "id": "shot-05-medium",
+          "start": 10.5,
+          "end": 13.0,
+          "camera": {
+            "position": [
+              0.15,
+              1.48,
+              -2.05
+            ],
+            "target": [
+              0.0,
+              1.25,
+              0.05
+            ],
+            "lens_mm": 50.0
+          }
+        },
+        {
+          "id": "shot-06-over_the_shoulder",
+          "start": 13.0,
+          "end": 15.5,
+          "camera": {
+            "position": [
+              0.128,
+              1.56,
+              -0.5
+            ],
+            "target": [
+              0.0,
+              1.42,
+              0.05
+            ],
+            "lens_mm": 65.0
+          }
+        },
+        {
+          "id": "shot-07-reaction",
+          "start": 15.5,
+          "end": 18.0,
+          "camera": {
+            "position": [
+              -0.18,
+              1.54,
+              -1.4
+            ],
+            "target": [
+              0.0,
+              1.48,
+              0.05
+            ],
+            "lens_mm": 80.0
+          }
+        },
+        {
+          "id": "shot-08-medium",
+          "start": 18.0,
+          "end": 20.0,
+          "camera": {
+            "position": [
+              0.15,
+              1.48,
+              -2.05
+            ],
+            "target": [
+              0.0,
+              1.25,
+              0.05
+            ],
+            "lens_mm": 50.0
+          }
+        },
+        {
+          "id": "shot-09-wide",
+          "start": 20.0,
+          "end": 23.0,
+          "camera": {
+            "position": [
+              -0.36,
+              1.75,
+              -3.35
+            ],
+            "target": [
+              -0.36,
+              1.05,
+              0.05
+            ],
+            "lens_mm": 35.0
+          }
+        },
+        {
+          "id": "shot-10-over_the_shoulder",
+          "start": 23.0,
+          "end": 25.5,
+          "camera": {
+            "position": [
+              0.678,
+              1.56,
+              -0.5
+            ],
+            "target": [
+              -0.72,
+              1.42,
+              0.05
+            ],
+            "lens_mm": 65.0
+          }
+        },
+        {
+          "id": "shot-11-reaction",
+          "start": 25.5,
+          "end": 27.5,
+          "camera": {
+            "position": [
+              -0.18,
+              1.54,
+              -1.4
+            ],
+            "target": [
+              0.0,
+              1.48,
+              0.05
+            ],
+            "lens_mm": 80.0
+          }
+        },
+        {
+          "id": "shot-12-two_shot",
+          "start": 27.5,
+          "end": 30.5,
+          "camera": {
+            "position": [
+              -0.36,
+              1.55,
+              -2.55
+            ],
+            "target": [
+              -0.36,
+              1.18,
+              0.05
+            ],
+            "lens_mm": 45.0
+          }
+        },
+        {
+          "id": "shot-13-medium",
+          "start": 30.5,
+          "end": 32.5,
+          "camera": {
+            "position": [
+              -0.57,
+              1.48,
+              -2.05
+            ],
+            "target": [
+              -0.72,
+              1.25,
+              0.05
+            ],
+            "lens_mm": 50.0
+          }
+        },
+        {
+          "id": "shot-14-close_up",
+          "start": 32.5,
+          "end": 35.0,
+          "camera": {
+            "position": [
+              0.02,
+              1.48,
+              -1.7
+            ],
+            "target": [
+              -0.53,
+              1.35,
+              0.05
+            ],
+            "lens_mm": 75.0
+          }
+        },
+        {
+          "id": "shot-15-close_up",
+          "start": 35.0,
+          "end": 38.0,
+          "camera": {
+            "position": [
+              0.02,
+              1.48,
+              -1.7
+            ],
+            "target": [
+              -0.53,
+              1.35,
+              0.05
+            ],
+            "lens_mm": 75.0
+          }
+        },
+        {
+          "id": "shot-16-two_shot",
+          "start": 38.0,
+          "end": 40.5,
+          "camera": {
+            "position": [
+              -0.7,
+              1.55,
+              -2.55
+            ],
+            "target": [
+              -0.7,
+              1.18,
+              0.05
+            ],
+            "lens_mm": 45.0
+          }
+        },
+        {
+          "id": "shot-17-over_the_shoulder",
+          "start": 40.5,
+          "end": 43.0,
+          "camera": {
+            "position": [
+              0.338,
+              1.56,
+              -0.5
+            ],
+            "target": [
+              -1.06,
+              1.42,
+              0.05
+            ],
+            "lens_mm": 65.0
+          }
+        },
+        {
+          "id": "shot-18-wide",
+          "start": 43.0,
+          "end": 46.0,
+          "camera": {
+            "position": [
+              -0.245,
+              1.75,
+              -3.35
+            ],
+            "target": [
+              -0.245,
+              1.05,
+              0.05
+            ],
+            "lens_mm": 35.0
+          }
+        },
+        {
+          "id": "shot-19-medium",
+          "start": 46.0,
+          "end": 48.5,
+          "camera": {
+            "position": [
+              -0.35,
+              1.48,
+              -1.75
+            ],
+            "target": [
+              -0.5,
+              1.25,
+              0.35
+            ],
+            "lens_mm": 50.0
+          }
+        },
+        {
+          "id": "shot-20-wide",
+          "start": 48.5,
+          "end": 51.5,
+          "camera": {
+            "position": [
+              -0.315,
+              1.75,
+              -3.161
+            ],
+            "target": [
+              -0.315,
+              1.05,
+              0.238
+            ],
+            "lens_mm": 35.0
+          }
+        },
+        {
+          "id": "shot-21-two_shot",
+          "start": 51.5,
+          "end": 54.0,
+          "camera": {
+            "position": [
+              -0.315,
+              1.55,
+              -2.361
+            ],
+            "target": [
+              -0.315,
+              1.18,
+              0.238
+            ],
+            "lens_mm": 45.0
+          }
+        },
+        {
+          "id": "shot-22-close_up",
+          "start": 54.0,
+          "end": 56.0,
+          "camera": {
+            "position": [
+              0.236,
+              1.48,
+              -1.512
+            ],
+            "target": [
+              -0.315,
+              1.35,
+              0.238
+            ],
+            "lens_mm": 75.0
+          }
+        },
+        {
+          "id": "shot-23-reaction",
+          "start": 56.0,
+          "end": 58.0,
+          "camera": {
+            "position": [
+              -0.309,
+              1.54,
+              -1.323
+            ],
+            "target": [
+              -0.129,
+              1.48,
+              0.127
+            ],
+            "lens_mm": 80.0
+          }
+        },
+        {
+          "id": "shot-24-establishing",
+          "start": 58.0,
+          "end": 60.5,
+          "camera": {
+            "position": [
+              0.0,
+              2.15,
+              -3.5
+            ],
+            "target": [
+              0.0,
+              1.0,
+              0.4
+            ],
+            "lens_mm": 28.0
+          }
+        }
+      ]
+    }
+  ]
+}

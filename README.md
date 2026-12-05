@@ -43,6 +43,9 @@ avfs validate examples\quiet_reunion.json
 avfs sample examples\quiet_reunion.json --actor maya --time 2.5
 # Fast preview render (default: 480x270, 3 FPS, or --keyframes-only for 1 frame per shot)
 avfs render examples\quiet_reunion.json --output .\preview_frames --backend blender --mode preview --keyframes-only
+# Incremental shot-level preview & single-shot rendering
+avfs render examples\sixty_second_drama.json --output .\inc_out --backend blender --mode preview --keyframes-only --incremental
+avfs render examples\sixty_second_drama.json --output .\inc_out --backend blender --mode final --shot shot-07-reaction
 # Final film render (1280x720, 24 FPS, PNG sequence + MP4)
 avfs render examples\quiet_reunion.json --output .\final_frames --backend blender --mode final --mp4 .\final_frames\quiet_reunion.mp4
 avfs export-protocol examples\quiet_reunion.json
@@ -91,7 +94,8 @@ Optional actor-execution adapters: SL, then UVW
 - [x] MVP-05: procedural 3D humanoid Armature, 10-action clip library (`idle`, `walk`, `turn`, `look_at`, `sit`, `stand_up`, `reach`, `hug`, `hold_hug`, `release_hug`), gaze/contacts/pose evaluation, and 24 FPS 1280×720 MP4 + PNG rendering
 - [x] MVP-06: smooth-skinned humanoid mesh, two-bone analytical arm IK, body-clearance contact constraints, foot locking, smoothstep action blending, preview/final render modes, and Screenplay-to-Performance Planner (`avfs plan`)
 - [x] MVP-07: Scene Asset Registry (`living_room_01`), semantic spatial relation resolver, 6-shot Camera Director, `StoryBeat` IR planner, and 31s end-to-end short drama (`quiet_reunion.json`) rendered to 24 FPS 720p MP4
-- [ ] MVP-08: LLM-backed `SemanticPlannerBackend`, Second Life / UVW live runtime bridge
+- [x] MVP-08: 3D Cel Studio (`LLMDirectorBackend`, causal `PerformanceEvent` layer, `Reaction Shot` + continuity validation, shot-level `--incremental` / `--shot` rendering, and 60s emotional short drama `sixty_second_drama.json`)
+- [ ] MVP-09: Interactive studio timeline UI & multi-scene editing
 
 ## Preview screenshots (`The Quiet Reunion`)
 

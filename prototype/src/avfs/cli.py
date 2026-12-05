@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from .film import FilmFormatError, load_film
+from .incremental import render_incremental_shots
 from .planner import plan_screenplay
 from .protocol import export_actor_commands
 from .render import render_scene
@@ -37,6 +38,8 @@ def main(argv: list[str] | None = None) -> None:
     render.add_argument("--height", type=int, default=None)
     render.add_argument("--fps", type=float, default=None)
     render.add_argument("--keyframes-only", action="store_true", help="render representative shot keyframes only (preview mode)")
+    render.add_argument("--shot", default=None, help="render only a specific shot ID")
+    render.add_argument("--incremental", action="store_true", help="only re-render shots whose dependencies changed")
     render.add_argument("--blender-path", default=None)
     render.add_argument("--mp4", default=None, help="optional MP4 output path (Blender backend)")
     render.add_argument("--no-hud", action="store_true")
@@ -71,20 +74,36 @@ def main(argv: list[str] | None = None) -> None:
             return
 
         if args.command == "render":
-            result = render_scene(
-                film,
-                args.output,
-                scene_id=args.scene,
-                backend=args.backend,
-                mode=args.mode,
-                width=args.width,
-                height=args.height,
-                fps=args.fps,
-                keyframes_only=args.keyframes_only,
-                blender_path=args.blender_path,
-                hud=not args.no_hud,
-                mp4_path=args.mp4,
-            )
+            if args.shot is not None or args.incremental:
+                result = render_incremental_shots(
+                    film,
+                    args.output,
+                    scene_id=args.scene,
+                    shot_id=args.shot,
+                    backend=args.backend,
+                    mode=args.mode,
+                    width=args.width,
+                    height=args.height,
+                    fps=args.fps,
+                    keyframes_only=args.keyframes_only,
+                    blender_path=args.blender_path,
+                    hud=not args.no_hud,
+                )
+            else:
+                result = render_scene(
+                    film,
+                    args.output,
+                    scene_id=args.scene,
+                    backend=args.backend,
+                    mode=args.mode,
+                    width=args.width,
+                    height=args.height,
+                    fps=args.fps,
+                    keyframes_only=args.keyframes_only,
+                    blender_path=args.blender_path,
+                    hud=not args.no_hud,
+                    mp4_path=args.mp4,
+                )
             print(json.dumps(result, indent=2))
             return
 

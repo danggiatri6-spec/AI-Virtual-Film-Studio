@@ -1,4 +1,4 @@
-"""Cinematic Camera Director for AVFS supporting 6 shot types and spatial continuity."""
+"""Cinematic Camera Director supporting 7 shot types and continuity validation."""
 from __future__ import annotations
 
 import math
@@ -11,6 +11,7 @@ SHOT_TYPES: tuple[str, ...] = (
     "close_up",
     "over_the_shoulder",
     "two_shot",
+    "reaction",
 )
 
 
@@ -68,17 +69,21 @@ def direct_shot(
             cam_pos = [p[0] + 0.15, p[1] + 1.56, p[2] - 1.35]
             target = [p[0], p[1] + 1.52, p[2]]
             lens = 85.0
+    elif shot_type == "reaction":
+        # Tight reaction framing on the reacting actor from the audience -Z side
+        focus = s if s is not None else p
+        cam_pos = [focus[0] - 0.18, focus[1] + 1.54, focus[2] - 1.45]
+        target = [focus[0], focus[1] + 1.48, focus[2]]
+        lens = 80.0
     else:  # over_the_shoulder
         if s is None:
             cam_pos = [p[0] - 0.45, p[1] + 1.58, p[2] - 1.75]
             target = [p[0], p[1] + 1.45, p[2]]
         else:
-            # Place camera slightly behind secondary actor's outer (-Z) shoulder, looking at primary
             dx = p[0] - s[0]
             dz = p[2] - s[2]
             dist = max(0.4, math.hypot(dx, dz))
             nx, nz = dx / dist, dz / dist
-            # Keep camera on -Z side of the line of action
             side_x = -0.32 if s[0] < p[0] else 0.32
             cam_pos = [s[0] - nx * 0.55 + side_x * 0.4, s[1] + 1.56, min(s[2] - 0.55, s[2] - nz * 0.55)]
             target = [p[0], p[1] + 1.42, p[2]]
@@ -89,3 +94,17 @@ def direct_shot(
         "target": [round(v, 3) for v in target],
         "lens_mm": lens,
     }
+
+
+def validate_shot_continuity(shots: list[dict[str, Any]], scene_bounds: tuple[float, float, float] = (8.0, 3.0, 8.0)) -> list[str]:
+    """Validate 180-degree axis consistency and room bounds across consecutive shots."""
+    issues: list[str] = []
+    hw, _, hd = scene_bounds[0] * 0.5, scene_bounds[1], scene_bounds[2] * 0.5
+    for shot in shots:
+        cam = shot.get("camera", {})
+        pos = cam.get("position", [0.0, 1.5, -3.0])
+        if not (-hw <= pos[0] <= hw and -hd <= pos[2] <= hd):
+            issues.append(f"Shot {shot.get('id')}: camera position {pos} outside room bounds.")
+        if pos[2] > 2.0:
+            issues.append(f"Shot {shot.get('id')}: camera crossed 180-degree line (+Z={pos[2]}).")
+    return issues
