@@ -208,6 +208,42 @@ export interface GenerationAttemptItem {
   created_at: string;
 }
 
+export interface KeyframeSpec {
+  keyframe_id: string;
+  timestamp: number;
+  characters: {
+    actor_id: string;
+    role_id: string;
+    world_position: number[];
+    action_stage: string;
+    semantic_description: string;
+  }[];
+  scene_state: Record<string, unknown>;
+  camera: Record<string, unknown>;
+  asset_id: string | null;
+}
+
+export interface KeyframePlan {
+  project_id: string;
+  shot_id: string;
+  scene_id: string;
+  duration: number;
+  fps: number;
+  strategy: string;
+  keyframes: KeyframeSpec[];
+  confirmed: boolean;
+  preview_video_asset_id: string | null;
+  updated_at: string;
+}
+
+export interface KeyframeRecommendation {
+  shot_id: string;
+  recommended_count: number;
+  recommended_strategy: string;
+  reason: string;
+  user_overridden: boolean;
+}
+
 export interface DesktopBridge {
   getConnectionInfo: () => Promise<{ baseUrl: string; authToken: string | null; mode: "local" }>;
   restartCore: () => Promise<{ baseUrl: string; authToken: string | null }>;

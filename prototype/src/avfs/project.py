@@ -531,3 +531,35 @@ def record_generation_attempt(
         encoding="utf-8",
     )
     return item
+
+
+def get_keyframe_plan(projects_root: str | Path, project_id: str, shot_id: str) -> dict[str, Any] | None:
+    pdir = resolve_project_dir(projects_root, project_id)
+    if not pdir.is_dir():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    sid = validate_identifier(shot_id, "shot_id")
+    kfile = pdir / "keyframe_plans" / f"{sid}.json"
+    if not kfile.is_file():
+        return None
+    return json.loads(kfile.read_text(encoding="utf-8"))
+
+
+def save_keyframe_plan(
+    projects_root: str | Path,
+    project_id: str,
+    shot_id: str,
+    plan_doc: dict[str, Any],
+) -> dict[str, Any]:
+    pdir = resolve_project_dir(projects_root, project_id)
+    if not pdir.is_dir():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    sid = validate_identifier(shot_id, "shot_id")
+    kdir = pdir / "keyframe_plans"
+    kdir.mkdir(parents=True, exist_ok=True)
+    doc = copy.deepcopy(plan_doc)
+    doc["updated_at"] = _utc_now()
+    (kdir / f"{sid}.json").write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
+    meta = _read_meta(pdir)
+    meta["updated_at"] = doc["updated_at"]
+    _write_meta(pdir, meta)
+    return doc

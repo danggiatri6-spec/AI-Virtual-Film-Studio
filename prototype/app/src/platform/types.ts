@@ -6,6 +6,8 @@ import type {
   GenerationAttemptItem,
   HealthStatus,
   JobRecord,
+  KeyframePlan,
+  KeyframeRecommendation,
   ProjectDetail,
   ProjectSummary,
   ProductionPlan,
@@ -64,6 +66,26 @@ export interface PlatformAdapter {
   executeProductionPlan(projectId: string): Promise<JobRecord>;
   listProviders(): Promise<ProviderSummary[]>;
   listGenerationAttempts(projectId: string): Promise<GenerationAttemptItem[]>;
+  getShotKeyframes(
+    projectId: string,
+    shotId: string
+  ): Promise<{ plan: KeyframePlan | null; recommendation: KeyframeRecommendation }>;
+  planShotKeyframes(
+    projectId: string,
+    shotId: string,
+    payload?: { strategy?: string; count?: number; timestamps?: number[] }
+  ): Promise<KeyframePlan>;
+  saveShotKeyframes(projectId: string, shotId: string, plan: KeyframePlan): Promise<KeyframePlan>;
+  renderShotKeyframes(
+    projectId: string,
+    shotId: string,
+    payload?: { keyframe_id?: string; build_preview?: boolean }
+  ): Promise<{ plan: KeyframePlan; preview?: Record<string, unknown> | null }>;
+  generateVideoFromKeyframes(
+    projectId: string,
+    shotId: string,
+    payload?: { provider_id?: string; prompt?: string }
+  ): Promise<{ job: JobRecord; adapted: Record<string, unknown> }>;
   importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>>;
   listAssets(assetType?: string): Promise<AssetItem[]>;
   listJobs(projectId?: string): Promise<JobRecord[]>;

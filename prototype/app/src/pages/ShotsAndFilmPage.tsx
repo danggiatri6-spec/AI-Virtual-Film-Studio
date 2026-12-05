@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { JobStatusBanner } from "../components/JobStatusBanner";
+import { KeyframeWorkspace } from "../components/KeyframeWorkspace";
 import { useStudioStore } from "../stores/studioStore";
 import type { DirectorMode } from "../types/avfs";
 
@@ -17,6 +18,7 @@ export function ShotsAndFilmPage() {
   const queryClient = useQueryClient();
   const [editingShotId, setEditingShotId] = useState<string | null>(null);
   const [editDesc, setEditDesc] = useState("");
+  const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
 
   const shotsQuery = useQuery({
     queryKey: ["shots", mode, selectedProjectId],
@@ -270,6 +272,13 @@ export function ShotsAndFilmPage() {
                         <button
                           type="button"
                           className="avfs-btn avfs-btn-secondary"
+                          onClick={() => setSelectedShotId(sh.shot_id)}
+                        >
+                          关键帧
+                        </button>
+                        <button
+                          type="button"
+                          className="avfs-btn avfs-btn-secondary"
                           onClick={() => regenShotMutation.mutate(sh.shot_id)}
                         >
                           重新生成
@@ -352,6 +361,14 @@ export function ShotsAndFilmPage() {
           )}
         </section>
       </div>
+
+      {selectedShotId && (
+        <KeyframeWorkspace
+          projectId={selectedProjectId}
+          shotId={selectedShotId}
+          shotDescription={shots.find((s) => s.shot_id === selectedShotId)?.description || selectedShotId}
+        />
+      )}
     </div>
   );
 }

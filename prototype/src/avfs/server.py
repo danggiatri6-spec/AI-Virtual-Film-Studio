@@ -22,11 +22,29 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import mcp_server, project
-from .ai_director import CapabilityProfile, evaluate_shot, plan_production, production_plan_to_dict
+from .ai_director import (
+    CapabilityProfile,
+    evaluate_shot,
+    plan_production,
+    production_plan_to_dict,
+    recommend_keyframe_layout,
+)
+from .assets import AssetRegistryError
 from .continuity import check_continuity
 from .film import FilmFormatError
 from .job_workers import register_default_executors
 from .jobs import Job, JobError, JobManager
+from .keyframe_adapter import KeyframeVideoInput, adapt_keyframe_input_for_provider
+from .keyframe_planner import (
+    KeyframeCharacterState,
+    KeyframePlan,
+    KeyframeSpec,
+    build_action_preview_video,
+    build_keyframe_plan,
+    evaluate_keyframe_at,
+    keyframe_plan_to_dict,
+    render_keyframe_plan,
+)
 from .media_registry import MediaAssetRegistry, MediaRegistryError
 from .planner import StoryBeat, StoryPlan, compile_story_plan_to_film
 from .render.blender import find_blender
@@ -243,6 +261,10 @@ def make_handler(backend: StudioBackend):
                         )
                     ]
                     return self._send({"count": len(items), "assets": items})
+                if path.startswith("/api/assets/") and path.endswith("/file"):
+                    aid = path[len("/api/assets/") : -len("/file")].strip("/")
+                    reg = project.get_project_asset_registry(backend.projects_root)
+                    return self._send_file(reg.resolve_storage_path(aid))
                 if path == "/api/projects":
                     qs = parse_qs(parsed.query)
                     q = qs.get("q", [None])[0]
@@ -386,6 +408,30 @@ def make_handler(backend: StudioBackend):
                                     }
                                 )
                         return self._send({"project_id": pid, "revision": doc["revision"], "shots": shots_out})
+                    if rest.endswith("/keyframes") and "/shots/" in rest:
+                        pid, tail = rest.split("/shots/", 1)
+                        pid = pid.strip("/")
+                        sid = tail[: -len("/keyframes")].strip("/")
+                        doc = mcp_server.get_film(pid)
+                        target_shot = None
+                        target_scene = None
+                        for sc in doc["film"].get("scenes", []):
+                            for sh in sc.get("shots", []):
+                                if sh["id"] == sid:
+                                    target_shot = sh
+                                    target_scene = sc["id"]
+                        if target_shot is None:
+                            raise FilmFormatError(f"Shot '{sid}' not found.")
+                        dec = evaluate_shot(target_scene, target_shot)
+                        rec = recommend_keyframe_layout(target_shot, dec)
+                        return self._send(
+                            {
+                                "project_id": pid,
+                                "shot_id": sid,
+                                "plan": project.get_keyframe_plan(backend.projects_root, pid, sid),
+                                "recommendation": rec,
+                            }
+                        )
                     if rest.endswith("/director/plan"):
                         pid = rest[: -len("/director/plan")].strip("/")
                         return self._send(
@@ -431,7 +477,7 @@ def make_handler(backend: StudioBackend):
                             }
                         )
                 return self._send({"error": "Not found"}, 404)
-            except (project.ProjectError, MediaRegistryError, FilmFormatError, ValueError) as exc:
+            except (project.ProjectError, MediaRegistryError, AssetRegistryError, FilmFormatError, ValueError) as exc:
                 return self._send({"error": str(exc)}, 400)
 
         def do_POST(self) -> None:
@@ -516,6 +562,118 @@ def make_handler(backend: StudioBackend):
                             raise FilmFormatError(f"Shot '{sid}' not found.")
                         saved = project.save_film(backend.projects_root, pid, film, expected_revision=body.get("expected_revision"))
                         return self._send({"project_id": pid, "shot_id": sid, "revision": saved["revision"]})
+                    if rest.endswith("/keyframes/plan") and "/shots/" in rest:
+                        pid, tail = rest.split("/shots/", 1)
+                        pid = pid.strip("/")
+                        sid = tail[: -len("/keyframes/plan")].strip("/")
+                        doc = mcp_server.get_film(pid)
+                        plan = build_keyframe_plan(
+                            pid,
+                            doc["film"],
+                            sid,
+                            strategy=body.get("strategy", "uniform"),
+                            timestamps=body.get("timestamps"),
+                            count=body.get("count"),
+                        )
+                        saved = project.save_keyframe_plan(backend.projects_root, pid, sid, keyframe_plan_to_dict(plan))
+                        return self._send({"project_id": pid, "shot_id": sid, "plan": saved})
+                    if rest.endswith("/keyframes/render") and "/shots/" in rest:
+                        pid, tail = rest.split("/shots/", 1)
+                        pid = pid.strip("/")
+                        sid = tail[: -len("/keyframes/render")].strip("/")
+                        doc = mcp_server.get_film(pid)
+                        pdoc = project.get_keyframe_plan(backend.projects_root, pid, sid)
+                        if not pdoc:
+                            plan = build_keyframe_plan(pid, doc["film"], sid)
+                        else:
+                            plan = KeyframePlan(
+                                project_id=pid,
+                                shot_id=sid,
+                                scene_id=pdoc["scene_id"],
+                                duration=float(pdoc["duration"]),
+                                fps=int(pdoc["fps"]),
+                                strategy=pdoc.get("strategy", "uniform"),
+                                keyframes=[
+                                    KeyframeSpec(
+                                        keyframe_id=k["keyframe_id"],
+                                        timestamp=float(k["timestamp"]),
+                                        characters=[KeyframeCharacterState(**c) for c in k["characters"]],
+                                        scene_state=dict(k["scene_state"]),
+                                        camera=dict(k["camera"]),
+                                        asset_id=k.get("asset_id"),
+                                    )
+                                    for k in pdoc.get("keyframes", [])
+                                ],
+                                confirmed=bool(pdoc.get("confirmed", False)),
+                                preview_video_asset_id=pdoc.get("preview_video_asset_id"),
+                            )
+                        render_keyframe_plan(
+                            backend.projects_root,
+                            doc["film"],
+                            plan,
+                            width=int(body.get("width", 480)),
+                            height=int(body.get("height", 270)),
+                            only_keyframe_id=body.get("keyframe_id"),
+                        )
+                        preview_info = None
+                        if body.get("build_preview", True) and all(k.asset_id for k in plan.keyframes):
+                            preview_info = build_action_preview_video(backend.projects_root, plan)
+                        saved = project.save_keyframe_plan(backend.projects_root, pid, sid, keyframe_plan_to_dict(plan))
+                        return self._send({"project_id": pid, "shot_id": sid, "plan": saved, "preview": preview_info})
+                    if rest.endswith("/keyframes/generate-video") and "/shots/" in rest:
+                        pid, tail = rest.split("/shots/", 1)
+                        pid = pid.strip("/")
+                        sid = tail[: -len("/keyframes/generate-video")].strip("/")
+                        pdoc = project.get_keyframe_plan(backend.projects_root, pid, sid)
+                        if not pdoc:
+                            raise ValueError("请先生成并确认关键帧方案后再发起视频生成。")
+                        prov_id = body.get("provider_id") or "mock"
+                        prov = get_video_provider(prov_id, backend.projects_root / ".gen_work")
+                        reg = project.get_project_asset_registry(backend.projects_root)
+                        kfs = pdoc.get("keyframes", [])
+                        kf_input = KeyframeVideoInput(
+                            duration=float(pdoc["duration"]),
+                            fps=int(pdoc["fps"]),
+                            keyframes=[
+                                {
+                                    "keyframe_id": k["keyframe_id"],
+                                    "asset_id": k.get("asset_id"),
+                                    "timestamp": k["timestamp"],
+                                    "image_path": str(reg.resolve_storage_path(k["asset_id"])) if k.get("asset_id") else None,
+                                }
+                                for k in kfs
+                            ],
+                            timestamps=[float(k["timestamp"]) for k in kfs],
+                            character_references=list(body.get("character_references") or []),
+                            scene_references=list(body.get("scene_references") or []),
+                            action_description=str(body.get("prompt") or sid),
+                            camera_description=str(body.get("camera_description") or ""),
+                        )
+                        prev_path = (
+                            str(reg.resolve_storage_path(pdoc["preview_video_asset_id"]))
+                            if pdoc.get("preview_video_asset_id")
+                            else None
+                        )
+                        adapted = adapt_keyframe_input_for_provider(
+                            kf_input,
+                            provider_id=prov.provider_name,
+                            capabilities=prov.capabilities(),
+                            preview_video_path=prev_path,
+                        )
+                        job = backend.job_manager.submit_job(
+                            project_id=pid,
+                            job_type="ai_video_generation",
+                            input_parameters={
+                                "shot_id": sid,
+                                "provider_id": prov_id,
+                                "prompt": kf_input.action_description,
+                                "duration": kf_input.duration,
+                                "reference_assets": [k["asset_id"] for k in kfs if k.get("asset_id")],
+                                "parameters": {"adapted_input": adapted},
+                            },
+                            run_async=bool(body.get("run_async", True)),
+                        )
+                        return self._send({"job": backend.serialize_job(job), "adapted": adapted}, 202)
                     if rest.endswith("/shots/generate"):
                         pid = rest[: -len("/shots/generate")].strip("/")
                         doc = mcp_server.get_film(pid)
@@ -778,6 +936,35 @@ def make_handler(backend: StudioBackend):
                 body = self._read_json()
                 if path.startswith("/api/projects/"):
                     rest = path[len("/api/projects/") :]
+                    if rest.endswith("/keyframes") and "/shots/" in rest:
+                        pid, tail = rest.split("/shots/", 1)
+                        pid = pid.strip("/")
+                        sid = tail[: -len("/keyframes")].strip("/")
+                        doc = mcp_server.get_film(pid)
+                        film = doc["film"]
+                        target_scene = next(
+                            (sc for sc in film.get("scenes", []) if any(sh["id"] == sid for sh in sc.get("shots", []))),
+                            None,
+                        )
+                        if target_scene is None:
+                            raise FilmFormatError(f"Shot '{sid}' not found.")
+                        kfs_in = body.get("keyframes", [])
+                        new_kfs = [
+                            asdict(
+                                evaluate_keyframe_at(
+                                    target_scene,
+                                    float(k["timestamp"]),
+                                    keyframe_id=k.get("keyframe_id") or f"kf-{idx + 1:02d}",
+                                    action_clips=film.get("action_clips"),
+                                    asset_id=k.get("asset_id"),
+                                )
+                            )
+                            for idx, k in enumerate(sorted(kfs_in, key=lambda x: float(x["timestamp"])))
+                        ]
+                        body_to_save = dict(body)
+                        body_to_save["keyframes"] = new_kfs
+                        saved = project.save_keyframe_plan(backend.projects_root, pid, sid, body_to_save)
+                        return self._send({"project_id": pid, "shot_id": sid, "plan": saved})
                     if rest.endswith("/script"):
                         pid = rest[: -len("/script")].strip("/")
                         return self._send(

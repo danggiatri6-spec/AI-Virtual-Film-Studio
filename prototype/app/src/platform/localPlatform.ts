@@ -7,6 +7,8 @@ import type {
   GenerationAttemptItem,
   HealthStatus,
   JobRecord,
+  KeyframePlan,
+  KeyframeRecommendation,
   ProjectDetail,
   ProjectSummary,
   ProductionPlan,
@@ -157,6 +159,38 @@ export class LocalPlatform implements PlatformAdapter {
 
   listGenerationAttempts(projectId: string): Promise<GenerationAttemptItem[]> {
     return this.client.listGenerationAttempts(projectId);
+  }
+
+  getShotKeyframes(projectId: string, shotId: string) {
+    return this.client.getShotKeyframes(projectId, shotId);
+  }
+
+  planShotKeyframes(
+    projectId: string,
+    shotId: string,
+    payload?: { strategy?: string; count?: number; timestamps?: number[] }
+  ) {
+    return this.client.planShotKeyframes(projectId, shotId, payload);
+  }
+
+  saveShotKeyframes(projectId: string, shotId: string, plan: KeyframePlan) {
+    return this.client.saveShotKeyframes(projectId, shotId, plan);
+  }
+
+  renderShotKeyframes(
+    projectId: string,
+    shotId: string,
+    payload?: { keyframe_id?: string; build_preview?: boolean }
+  ) {
+    return this.client.renderShotKeyframes(projectId, shotId, payload);
+  }
+
+  generateVideoFromKeyframes(
+    projectId: string,
+    shotId: string,
+    payload?: { provider_id?: string; prompt?: string }
+  ) {
+    return this.client.generateVideoFromKeyframes(projectId, shotId, payload);
   }
 
   importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>> {

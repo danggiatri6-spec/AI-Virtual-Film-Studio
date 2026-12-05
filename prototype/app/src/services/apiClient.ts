@@ -6,6 +6,8 @@ import type {
   GenerationAttemptItem,
   HealthStatus,
   JobRecord,
+  KeyframePlan,
+  KeyframeRecommendation,
   ProjectDetail,
   ProjectSummary,
   ProductionPlan,
@@ -266,6 +268,57 @@ export class CoreApiClient {
       `/api/projects/${encodeURIComponent(projectId)}/generation-attempts`
     );
     return res.attempts ?? [];
+  }
+
+  getShotKeyframes(
+    projectId: string,
+    shotId: string
+  ): Promise<{ plan: KeyframePlan | null; recommendation: KeyframeRecommendation }> {
+    return this.request<{ plan: KeyframePlan | null; recommendation: KeyframeRecommendation }>(
+      `/api/projects/${encodeURIComponent(projectId)}/shots/${encodeURIComponent(shotId)}/keyframes`
+    );
+  }
+
+  async planShotKeyframes(
+    projectId: string,
+    shotId: string,
+    payload: { strategy?: string; count?: number; timestamps?: number[] } = {}
+  ): Promise<KeyframePlan> {
+    const res = await this.request<{ plan: KeyframePlan }>(
+      `/api/projects/${encodeURIComponent(projectId)}/shots/${encodeURIComponent(shotId)}/keyframes/plan`,
+      { method: "POST", body: JSON.stringify(payload) }
+    );
+    return res.plan;
+  }
+
+  async saveShotKeyframes(projectId: string, shotId: string, plan: KeyframePlan): Promise<KeyframePlan> {
+    const res = await this.request<{ plan: KeyframePlan }>(
+      `/api/projects/${encodeURIComponent(projectId)}/shots/${encodeURIComponent(shotId)}/keyframes`,
+      { method: "PUT", body: JSON.stringify(plan) }
+    );
+    return res.plan;
+  }
+
+  async renderShotKeyframes(
+    projectId: string,
+    shotId: string,
+    payload: { keyframe_id?: string; build_preview?: boolean } = {}
+  ): Promise<{ plan: KeyframePlan; preview?: Record<string, unknown> | null }> {
+    return this.request<{ plan: KeyframePlan; preview?: Record<string, unknown> | null }>(
+      `/api/projects/${encodeURIComponent(projectId)}/shots/${encodeURIComponent(shotId)}/keyframes/render`,
+      { method: "POST", body: JSON.stringify(payload) }
+    );
+  }
+
+  generateVideoFromKeyframes(
+    projectId: string,
+    shotId: string,
+    payload: { provider_id?: string; prompt?: string } = {}
+  ): Promise<{ job: JobRecord; adapted: Record<string, unknown> }> {
+    return this.request<{ job: JobRecord; adapted: Record<string, unknown> }>(
+      `/api/projects/${encodeURIComponent(projectId)}/shots/${encodeURIComponent(shotId)}/keyframes/generate-video`,
+      { method: "POST", body: JSON.stringify(payload) }
+    );
   }
 
   importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>> {

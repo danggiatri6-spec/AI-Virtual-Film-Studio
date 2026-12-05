@@ -335,3 +335,43 @@ def plan_production(
 
 def production_plan_to_dict(plan: ProductionPlan) -> dict[str, Any]:
     return asdict(plan)
+
+
+def recommend_keyframe_layout(
+    shot: dict[str, Any],
+    decision: ShotProductionDecision,
+    *,
+    user_count_override: int | None = None,
+) -> dict[str, Any]:
+    """Recommend keyframe count and sampling strategy based on shot action complexity."""
+    body_level = decision.dimensions.get("body_action_complexity", {}).get("level", "low")
+    cont_level = decision.dimensions.get("continuity_requirement", {}).get("level", "medium")
+    desc = str(shot.get("description") or "").lower()
+    has_transition = any(
+        k in desc for k in ("stand", "turn", "walk", "embrace", "hug", "sit", "站", "转身", "走", "拥抱", "坐")
+    )
+
+    if user_count_override is not None:
+        count = max(2, min(16, int(user_count_override)))
+        strategy = "action_dense" if has_transition else "uniform"
+        reason = f"用户手动指定关键帧数量为 {count} 张。"
+    elif has_transition or (body_level == "medium" and cont_level == "high"):
+        count = 9
+        strategy = "action_dense"
+        reason = "包含动作转折、转身或人物交互，建议 9 张关键帧并在转折前后加密采样。"
+    elif body_level == "medium":
+        count = 6
+        strategy = "uniform"
+        reason = "普通动作镜头，建议 6 张关键帧。"
+    else:
+        count = 3
+        strategy = "uniform"
+        reason = "简单静态或微动镜头，建议 3 张关键帧。"
+
+    return {
+        "shot_id": decision.shot_id,
+        "recommended_count": count,
+        "recommended_strategy": strategy,
+        "reason": reason,
+        "user_overridden": user_count_override is not None,
+    }

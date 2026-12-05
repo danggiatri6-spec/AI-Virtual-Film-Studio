@@ -7,6 +7,8 @@ import type {
   GenerationAttemptItem,
   HealthStatus,
   JobRecord,
+  KeyframePlan,
+  KeyframeRecommendation,
   ProjectDetail,
   ProjectSummary,
   ProductionPlan,
@@ -285,6 +287,57 @@ export class CloudPlatform implements PlatformAdapter {
     if (this.client) return this.client.listGenerationAttempts(projectId);
     void projectId;
     return [];
+  }
+
+  async getShotKeyframes(
+    projectId: string,
+    shotId: string
+  ): Promise<{ plan: KeyframePlan | null; recommendation: KeyframeRecommendation }> {
+    if (this.client) return this.client.getShotKeyframes(projectId, shotId);
+    return {
+      plan: null,
+      recommendation: {
+        shot_id: shotId,
+        recommended_count: 9,
+        recommended_strategy: "uniform",
+        reason: `Cloud Mock 推荐（${projectId}）`,
+        user_overridden: false,
+      },
+    };
+  }
+
+  async planShotKeyframes(
+    projectId: string,
+    shotId: string,
+    payload?: { strategy?: string; count?: number; timestamps?: number[] }
+  ): Promise<KeyframePlan> {
+    if (this.client) return this.client.planShotKeyframes(projectId, shotId, payload);
+    throw new Error("Cloud mock keyframe planning not implemented");
+  }
+
+  async saveShotKeyframes(projectId: string, shotId: string, plan: KeyframePlan): Promise<KeyframePlan> {
+    if (this.client) return this.client.saveShotKeyframes(projectId, shotId, plan);
+    return plan;
+  }
+
+  async renderShotKeyframes(
+    projectId: string,
+    shotId: string,
+    payload?: { keyframe_id?: string; build_preview?: boolean }
+  ): Promise<{ plan: KeyframePlan; preview?: Record<string, unknown> | null }> {
+    if (this.client) return this.client.renderShotKeyframes(projectId, shotId, payload);
+    throw new Error("Cloud mock keyframe rendering not implemented");
+  }
+
+  async generateVideoFromKeyframes(
+    projectId: string,
+    shotId: string,
+    payload?: { provider_id?: string; prompt?: string }
+  ): Promise<{ job: JobRecord; adapted: Record<string, unknown> }> {
+    if (this.client) return this.client.generateVideoFromKeyframes(projectId, shotId, payload);
+    void shotId;
+    void payload;
+    return { job: await this.submitFinalRender(projectId), adapted: { selected_input_mode: "first_frame" } };
   }
 
   async importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>> {

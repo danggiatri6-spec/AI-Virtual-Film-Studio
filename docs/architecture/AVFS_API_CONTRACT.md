@@ -37,6 +37,11 @@ All Local Portable and Cloud Web clients communicate with AVFS Python Core throu
 | `GET` | `/api/providers` | List configured video providers (`gemini`, `runway`, `mock`) and 12-item capability matrix (no secrets exposed) |
 | `GET` | `/api/projects/<pid>/generation-attempts` | List `GenerationAttempt` history (cost, inputs, outputs, failures, retries) |
 | `POST` | `/api/projects/<pid>/generation-attempts/<aid>/resume` | Resume polling an external `provider_task_id` after restart |
+| `GET` | `/api/assets/<aid>/file` | Serve registered `UnifiedAssetRegistry` image/video asset |
+| `GET` / `PUT` | `/api/projects/<pid>/shots/<sid>/keyframes` | Read or update/confirm `KeyframePlan` for a shot |
+| `POST` | `/api/projects/<pid>/shots/<sid>/keyframes/plan` | Generate `uniform` / `action_dense` / manual `KeyframePlan` |
+| `POST` | `/api/projects/<pid>/shots/<sid>/keyframes/render` | Render keyframes via Blender 4.4.0 and optional 6s action preview MP4 |
+| `POST` | `/api/projects/<pid>/shots/<sid>/keyframes/generate-video` | Adapt `KeyframeVideoInput` to provider capability mode and submit generation job |
 | `POST` | `/api/projects/<pid>/preview` | Submit `blender_render` preview job |
 | `POST` | `/api/projects/<pid>/final` | Submit `blender_render` final MP4 job |
 | `POST` | `/api/projects/<pid>/generate` | Submit `ai_video_generation` job |
