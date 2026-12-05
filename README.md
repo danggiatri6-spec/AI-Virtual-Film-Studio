@@ -90,6 +90,6 @@ Optional actor-execution adapters: SL, then UVW
 
 ## Status
 
-Runnable deterministic film studio prototype verified on Windows (Python 3.12). Film JSON validation, quaternion SLERP timeline evaluation, performance tracks (`action_tracks`, `pose`, `gaze`, `contacts`), camera cuts, reusable proxy asset registry, pure-Python 3D greybox PNG sequence rendering, optional Blender `bpy` script generation/execution, and `ActorCommand` v0.1 protocol export are all implemented and tested. Blender is not installed in the current verification environment, so live Blender execution remains unverified until Blender is present.
+Runnable deterministic film studio prototype verified on Windows (Python 3.12 + Blender 4.4.0). Film JSON validation, quaternion SLERP timeline evaluation, performance tracks (`action_tracks`, `pose`, `gaze`, `contacts`), camera cuts, reusable proxy asset registry, pure-Python 3D greybox PNG sequence rendering, live Blender 4.4.0 Workbench rendering, and `ActorCommand` v0.1 protocol export are all implemented and verified.
 
 Never commit passwords, API tokens, cookies or session data.
