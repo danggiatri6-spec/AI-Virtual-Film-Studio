@@ -52,6 +52,15 @@ from .continuity import audit_asset_continuity, check_continuity
 from .film import FilmFormatError
 from .global_assets import GlobalAssetLibrary
 from .image_gen import list_image_providers
+from .scene_blockout_render import render_semantic_scene_references
+from .semantic_scene import (
+    compose_semantic_scene,
+    create_new_semantic_scene_version,
+    export_scene_references_for_provider,
+    load_semantic_scene,
+    save_semantic_scene,
+    validate_semantic_scene,
+)
 from .planner import bind_bibles_to_film, plan_storyboard_with_bibles
 from .job_workers import register_default_executors
 from .jobs import Job, JobError, JobManager
@@ -419,6 +428,49 @@ def make_handler(backend: StudioBackend):
                     if rest.endswith("/analysis"):
                         pid = rest[: -len("/analysis")].strip("/")
                         return self._send({"project_id": pid, "analysis": project.get_analysis(backend.projects_root, pid)})
+                    if "/semantic-scene/objects/" in rest:
+                        pid, oid = rest.split("/semantic-scene/objects/", 1)
+                        pid = pid.strip("/")
+                        oid = oid.strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        sc = load_semantic_scene(pdir)
+                        if sc is None:
+                            raise ValueError("Semantic scene not found.")
+                        if sc.locked:
+                            raise ValueError(f"Scene {sc.scene_id} v{sc.version} is LOCKED. Create a new version first.")
+                        obj = sc.get_object(oid)
+                        if obj is None:
+                            raise ValueError(f"Object '{oid}' not found in scene.")
+                        if "position" in body:
+                            obj.position = [float(x) for x in body["position"][:3]]
+                        if "rotation" in body:
+                            obj.rotation = [float(x) for x in body["rotation"][:3]]
+                        if "dimensions" in body:
+                            obj.dimensions = [float(x) for x in body["dimensions"][:3]]
+                        obj.refresh_bounds()
+                        save_semantic_scene(pdir, sc)
+                        return self._send({"project_id": pid, "scene": sc.to_dict(), "validation": validate_semantic_scene(sc)})
+                    if "/semantic-scene/cameras/" in rest:
+                        pid, cid = rest.split("/semantic-scene/cameras/", 1)
+                        pid = pid.strip("/")
+                        cid = cid.strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        sc = load_semantic_scene(pdir)
+                        if sc is None:
+                            raise ValueError("Semantic scene not found.")
+                        if sc.locked:
+                            raise ValueError(f"Scene {sc.scene_id} v{sc.version} is LOCKED. Create a new version first.")
+                        cam = sc.get_camera(cid)
+                        if cam is None:
+                            raise ValueError(f"Camera '{cid}' not found in scene.")
+                        if "position" in body:
+                            cam.position = [float(x) for x in body["position"][:3]]
+                        if "target" in body:
+                            cam.target = [float(x) for x in body["target"][:3]]
+                        if "lens_mm" in body:
+                            cam.lens_mm = float(body["lens_mm"])
+                        save_semantic_scene(pdir, sc)
+                        return self._send({"project_id": pid, "scene": sc.to_dict(), "validation": validate_semantic_scene(sc)})
                     if "/bible/characters/" in rest:
                         pid, cid = rest.split("/bible/characters/", 1)
                         pid = pid.strip("/")
@@ -596,6 +648,18 @@ def make_handler(backend: StudioBackend):
                                 "readiness": check_bible_readiness(bible_obj),
                             }
                         )
+                    if rest.endswith("/semantic-scene/validate"):
+                        pid = rest[: -len("/semantic-scene/validate")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        sc = load_semantic_scene(pdir)
+                        if sc is None:
+                            return self._send({"project_id": pid, "summary": {"PASS": 0, "WARNING": 0, "FAIL": 1, "UNKNOWN": 0}, "checks": []})
+                        return self._send({"project_id": pid, **validate_semantic_scene(sc)})
+                    if rest.endswith("/semantic-scene"):
+                        pid = rest[: -len("/semantic-scene")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        sc = load_semantic_scene(pdir)
+                        return self._send({"project_id": pid, "scene": sc.to_dict() if sc else None})
                     if rest.endswith("/global-assets"):
                         pid = rest[: -len("/global-assets")].strip("/")
                         lib = GlobalAssetLibrary(backend.projects_root)
@@ -1141,6 +1205,51 @@ def make_handler(backend: StudioBackend):
                             run_async=bool(body.get("run_async", True)),
                         )
                         return self._send(backend.serialize_job(job), 202)
+                    if rest.endswith("/semantic-scene/compose"):
+                        pid = rest[: -len("/semantic-scene/compose")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        doc = mcp_server.get_film(pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        sp_text = str(body.get("screenplay_text") or "")
+                        if not sp_text and (pdir / "script.txt").is_file():
+                            sp_text = (pdir / "script.txt").read_text(encoding="utf-8")
+                        sc = compose_semantic_scene(pid, film=doc["film"], bible=bible_obj, screenplay_text=sp_text)
+                        save_semantic_scene(pdir, sc)
+                        return self._send({"project_id": pid, "scene": sc.to_dict(), "validation": validate_semantic_scene(sc)})
+                    if rest.endswith("/semantic-scene/render-references"):
+                        pid = rest[: -len("/semantic-scene/render-references")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        sc = load_semantic_scene(pdir)
+                        if sc is None:
+                            doc = mcp_server.get_film(pid)
+                            sc = compose_semantic_scene(pid, film=doc["film"], bible=load_bible(pdir, project_id=pid))
+                        res = render_semantic_scene_references(
+                            backend.projects_root,
+                            pid,
+                            sc,
+                            width=int(body.get("width", 640)),
+                            height=int(body.get("height", 360)),
+                        )
+                        return self._send({"project_id": pid, **res, "validation": validate_semantic_scene(sc)})
+                    if rest.endswith("/semantic-scene/lock"):
+                        pid = rest[: -len("/semantic-scene/lock")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        sc = load_semantic_scene(pdir)
+                        if sc is None:
+                            raise ValueError("Semantic scene not found; compose first.")
+                        sc.locked = True
+                        for obj in sc.objects:
+                            obj.lock_status = "LOCKED"
+                        save_semantic_scene(pdir, sc)
+                        return self._send({"project_id": pid, "scene": sc.to_dict()})
+                    if rest.endswith("/semantic-scene/new-version"):
+                        pid = rest[: -len("/semantic-scene/new-version")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        sc = load_semantic_scene(pdir)
+                        if sc is None:
+                            raise ValueError("Semantic scene not found.")
+                        sc = create_new_semantic_scene_version(pdir, sc)
+                        return self._send({"project_id": pid, "scene": sc.to_dict()})
                     if rest.endswith("/global-assets/publish"):
                         pid = rest[: -len("/global-assets/publish")].strip("/")
                         pdir = project.resolve_project_dir(backend.projects_root, pid)
@@ -1388,6 +1497,49 @@ def make_handler(backend: StudioBackend):
                         return self._send(
                             {"project_id": pid, "analysis": project.save_analysis(backend.projects_root, pid, body)}
                         )
+                    if "/semantic-scene/objects/" in rest:
+                        pid, oid = rest.split("/semantic-scene/objects/", 1)
+                        pid = pid.strip("/")
+                        oid = oid.strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        sc = load_semantic_scene(pdir)
+                        if sc is None:
+                            raise ValueError("Semantic scene not found.")
+                        if sc.locked:
+                            raise ValueError(f"Scene {sc.scene_id} v{sc.version} is LOCKED. Create a new version first.")
+                        obj = sc.get_object(oid)
+                        if obj is None:
+                            raise ValueError(f"Object '{oid}' not found in scene.")
+                        if "position" in body:
+                            obj.position = [float(x) for x in body["position"][:3]]
+                        if "rotation" in body:
+                            obj.rotation = [float(x) for x in body["rotation"][:3]]
+                        if "dimensions" in body:
+                            obj.dimensions = [float(x) for x in body["dimensions"][:3]]
+                        obj.refresh_bounds()
+                        save_semantic_scene(pdir, sc)
+                        return self._send({"project_id": pid, "scene": sc.to_dict(), "validation": validate_semantic_scene(sc)})
+                    if "/semantic-scene/cameras/" in rest:
+                        pid, cid = rest.split("/semantic-scene/cameras/", 1)
+                        pid = pid.strip("/")
+                        cid = cid.strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        sc = load_semantic_scene(pdir)
+                        if sc is None:
+                            raise ValueError("Semantic scene not found.")
+                        if sc.locked:
+                            raise ValueError(f"Scene {sc.scene_id} v{sc.version} is LOCKED. Create a new version first.")
+                        cam = sc.get_camera(cid)
+                        if cam is None:
+                            raise ValueError(f"Camera '{cid}' not found in scene.")
+                        if "position" in body:
+                            cam.position = [float(x) for x in body["position"][:3]]
+                        if "target" in body:
+                            cam.target = [float(x) for x in body["target"][:3]]
+                        if "lens_mm" in body:
+                            cam.lens_mm = float(body["lens_mm"])
+                        save_semantic_scene(pdir, sc)
+                        return self._send({"project_id": pid, "scene": sc.to_dict(), "validation": validate_semantic_scene(sc)})
                     if "/bible/characters/" in rest:
                         pid, cid = rest.split("/bible/characters/", 1)
                         pid = pid.strip("/")

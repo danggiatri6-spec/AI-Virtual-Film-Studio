@@ -23,8 +23,10 @@ import type {
   PropProfile,
   ProviderSummary,
   RuntimeStatus,
+  SceneValidationResult,
   ScriptAnalysis,
   ScriptDocument,
+  SemanticSceneData,
   ShotItem,
   ShotProductionDecision,
 } from "../types/avfs";
@@ -327,5 +329,37 @@ export class LocalPlatform implements PlatformAdapter {
     payload: { owner_id: string; slot: string; version: number }
   ): Promise<{ bible: ProjectBible }> {
     return this.client.selectBibleSlotVersion(projectId, payload);
+  }
+
+  getSemanticScene(projectId: string): Promise<{ scene: SemanticSceneData | null }> {
+    return this.client.getSemanticScene(projectId);
+  }
+
+  composeSemanticScene(projectId: string): Promise<{ scene: SemanticSceneData; validation: SceneValidationResult }> {
+    return this.client.composeSemanticScene(projectId);
+  }
+
+  renderSemanticSceneReferences(projectId: string): Promise<{ scene: SemanticSceneData; reference_assets: Record<string, string>; validation: SceneValidationResult }> {
+    return this.client.renderSemanticSceneReferences(projectId);
+  }
+
+  updateSemanticObject(
+    projectId: string,
+    objectId: string,
+    updates: { position?: number[]; rotation?: number[]; dimensions?: number[] }
+  ): Promise<{ scene: SemanticSceneData; validation: SceneValidationResult }> {
+    return this.client.updateSemanticObject(projectId, objectId, updates);
+  }
+
+  lockSemanticScene(projectId: string): Promise<{ scene: SemanticSceneData }> {
+    return this.client.lockSemanticScene(projectId);
+  }
+
+  newSemanticSceneVersion(projectId: string): Promise<{ scene: SemanticSceneData }> {
+    return this.client.newSemanticSceneVersion(projectId);
+  }
+
+  validateSemanticScene(projectId: string): Promise<SceneValidationResult> {
+    return this.client.validateSemanticScene(projectId);
   }
 }

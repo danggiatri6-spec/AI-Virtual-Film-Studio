@@ -10,7 +10,7 @@ import type {
   PropProfile,
 } from "../types/avfs";
 
-type BibleTab = "characters" | "environments" | "props" | "global";
+type BibleTab = "characters" | "environments" | "props" | "semantic" | "global";
 
 const MARKER_COLOR_OPTIONS = [
   { hex: "#2563EB", label: "蓝色" },
@@ -73,6 +73,54 @@ export function CastAndScenePage() {
       setActionError(null);
       invalidateBible();
     },
+    onError: (err: Error) => setActionError(err.message),
+  });
+
+  const semanticSceneQuery = useQuery({
+    queryKey: ["semantic-scene", mode, selectedProjectId],
+    queryFn: () => adapter.getSemanticScene(selectedProjectId!),
+    enabled: Boolean(selectedProjectId),
+  });
+
+  const semanticValidQuery = useQuery({
+    queryKey: ["semantic-validate", mode, selectedProjectId],
+    queryFn: () => adapter.validateSemanticScene(selectedProjectId!),
+    enabled: Boolean(selectedProjectId) && Boolean(semanticSceneQuery.data?.scene),
+  });
+
+  const invalidateSemantic = () => {
+    void queryClient.invalidateQueries({ queryKey: ["semantic-scene", mode, selectedProjectId] });
+    void queryClient.invalidateQueries({ queryKey: ["semantic-validate", mode, selectedProjectId] });
+  };
+
+  const composeSemanticMutation = useMutation({
+    mutationFn: () => adapter.composeSemanticScene(selectedProjectId!),
+    onSuccess: () => { setActionError(null); invalidateSemantic(); },
+    onError: (err: Error) => setActionError(err.message),
+  });
+
+  const renderSemanticMutation = useMutation({
+    mutationFn: () => adapter.renderSemanticSceneReferences(selectedProjectId!),
+    onSuccess: () => { setActionError(null); invalidateSemantic(); },
+    onError: (err: Error) => setActionError(err.message),
+  });
+
+  const lockSemanticMutation = useMutation({
+    mutationFn: () => adapter.lockSemanticScene(selectedProjectId!),
+    onSuccess: () => { setActionError(null); invalidateSemantic(); },
+    onError: (err: Error) => setActionError(err.message),
+  });
+
+  const newVerSemanticMutation = useMutation({
+    mutationFn: () => adapter.newSemanticSceneVersion(selectedProjectId!),
+    onSuccess: () => { setActionError(null); invalidateSemantic(); },
+    onError: (err: Error) => setActionError(err.message),
+  });
+
+  const updateSemObjMutation = useMutation({
+    mutationFn: (vars: { objectId: string; position: number[] }) =>
+      adapter.updateSemanticObject(selectedProjectId!, vars.objectId, { position: vars.position }),
+    onSuccess: () => { setActionError(null); invalidateSemantic(); },
     onError: (err: Error) => setActionError(err.message),
   });
 
@@ -349,6 +397,13 @@ export function CastAndScenePage() {
         </button>
         <button
           type="button"
+          className={`avfs-btn ${bibleTab === "semantic" ? "avfs-btn-primary" : "avfs-btn-secondary"}`}
+          onClick={() => setBibleTab("semantic")}
+        >
+          语义场景搭建
+        </button>
+        <button
+          type="button"
           className={`avfs-btn ${bibleTab === "global" ? "avfs-btn-primary" : "avfs-btn-secondary"}`}
           onClick={() => setBibleTab("global")}
         >
@@ -591,6 +646,100 @@ export function CastAndScenePage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {bibleTab === "semantic" && (
+        <div>
+          <div className="avfs-card" style={{ marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+            <div>
+              <strong>语义场景：</strong>
+              {semanticSceneQuery.data?.scene ? (
+                <span>
+                  {semanticSceneQuery.data.scene.scene_id} · v{semanticSceneQuery.data.scene.version} ·{" "}
+                  {semanticSceneQuery.data.scene.locked ? "已锁定" : "草稿"}
+                </span>
+              ) : (
+                <span className="avfs-muted">尚未搭建</span>
+              )}
+              {semanticValidQuery.data && (
+                <span className="avfs-muted" style={{ marginLeft: 10 }}>
+                  校验：PASS {semanticValidQuery.data.summary.PASS} · FAIL {semanticValidQuery.data.summary.FAIL}
+                </span>
+              )}
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="avfs-btn avfs-btn-secondary" onClick={() => composeSemanticMutation.mutate()}>
+                自动搭建语义场景
+              </button>
+              <button type="button" className="avfs-btn avfs-btn-primary" onClick={() => renderSemanticMutation.mutate()} disabled={!semanticSceneQuery.data?.scene}>
+                Blender 渲染空间参考
+              </button>
+              <button type="button" className="avfs-btn avfs-btn-secondary" onClick={() => lockSemanticMutation.mutate()} disabled={!semanticSceneQuery.data?.scene || semanticSceneQuery.data.scene.locked}>
+                锁定场景
+              </button>
+              <button type="button" className="avfs-btn avfs-btn-secondary" onClick={() => newVerSemanticMutation.mutate()} disabled={!semanticSceneQuery.data?.scene}>
+                创建新版本
+              </button>
+            </div>
+          </div>
+
+          {semanticSceneQuery.data?.scene && (
+            <>
+              {Object.keys(semanticSceneQuery.data.scene.reference_assets).length > 0 && (
+                <div className="avfs-card" style={{ marginBottom: 12 }}>
+                  <strong>Blender 空间参考视图</strong>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginTop: 8 }}>
+                    {Object.entries(semanticSceneQuery.data.scene.reference_assets).map(([viewKey, assetId]) => (
+                      <div key={viewKey} style={{ textAlign: "center" }}>
+                        <div style={{ fontSize: 11, fontWeight: 600 }}>{viewKey}</div>
+                        <img
+                          src={adapter.resolveMediaUrl(`/api/assets/${encodeURIComponent(assetId)}/file`)}
+                          alt={viewKey}
+                          style={{ width: "100%", height: 90, objectFit: "cover", borderRadius: 6, marginTop: 4 }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="avfs-grid-2">
+                {semanticSceneQuery.data.scene.objects.map((obj) => (
+                  <div className="avfs-card" key={obj.object_id}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <strong>{obj.object_id} · {obj.display_name}</strong>
+                      <span className="avfs-badge">{obj.semantic_type}</span>
+                    </div>
+                    <p className="avfs-muted" style={{ fontSize: 12, marginTop: 4 }}>
+                      尺寸：{obj.dimensions.join("×")}m · 状态：{obj.lock_status}
+                    </p>
+                    <div style={{ display: "flex", gap: 6, marginTop: 6, alignItems: "center" }}>
+                      <span className="avfs-muted" style={{ fontSize: 12 }}>位置 X/Z:</span>
+                      <input
+                        className="avfs-input"
+                        type="number"
+                        step="0.1"
+                        style={{ width: 70 }}
+                        defaultValue={obj.position[0]}
+                        disabled={semanticSceneQuery.data?.scene?.locked}
+                        onBlur={(e) => updateSemObjMutation.mutate({ objectId: obj.object_id, position: [Number(e.target.value), obj.position[1], obj.position[2]] })}
+                      />
+                      <input
+                        className="avfs-input"
+                        type="number"
+                        step="0.1"
+                        style={{ width: 70 }}
+                        defaultValue={obj.position[2]}
+                        disabled={semanticSceneQuery.data?.scene?.locked}
+                        onBlur={(e) => updateSemObjMutation.mutate({ objectId: obj.object_id, position: [obj.position[0], obj.position[1], Number(e.target.value)] })}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       )}
 

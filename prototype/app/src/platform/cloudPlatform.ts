@@ -23,8 +23,10 @@ import type {
   PropProfile,
   ProviderSummary,
   RuntimeStatus,
+  SceneValidationResult,
   ScriptAnalysis,
   ScriptDocument,
+  SemanticSceneData,
   ShotItem,
   ShotProductionDecision,
 } from "../types/avfs";
@@ -563,5 +565,44 @@ export class CloudPlatform implements PlatformAdapter {
   ): Promise<{ bible: ProjectBible }> {
     if (this.client) return this.client.selectBibleSlotVersion(projectId, payload);
     throw new Error("Cloud mock selectBibleSlotVersion requires backend connection.");
+  }
+
+  async getSemanticScene(projectId: string): Promise<{ scene: SemanticSceneData | null }> {
+    if (this.client) return this.client.getSemanticScene(projectId);
+    return { scene: null };
+  }
+
+  async composeSemanticScene(projectId: string): Promise<{ scene: SemanticSceneData; validation: SceneValidationResult }> {
+    if (this.client) return this.client.composeSemanticScene(projectId);
+    throw new Error("Cloud mock composeSemanticScene requires backend connection.");
+  }
+
+  async renderSemanticSceneReferences(projectId: string): Promise<{ scene: SemanticSceneData; reference_assets: Record<string, string>; validation: SceneValidationResult }> {
+    if (this.client) return this.client.renderSemanticSceneReferences(projectId);
+    throw new Error("Cloud mock renderSemanticSceneReferences requires backend connection.");
+  }
+
+  async updateSemanticObject(
+    projectId: string,
+    objectId: string,
+    updates: { position?: number[]; rotation?: number[]; dimensions?: number[] }
+  ): Promise<{ scene: SemanticSceneData; validation: SceneValidationResult }> {
+    if (this.client) return this.client.updateSemanticObject(projectId, objectId, updates);
+    throw new Error("Cloud mock updateSemanticObject requires backend connection.");
+  }
+
+  async lockSemanticScene(projectId: string): Promise<{ scene: SemanticSceneData }> {
+    if (this.client) return this.client.lockSemanticScene(projectId);
+    throw new Error("Cloud mock lockSemanticScene requires backend connection.");
+  }
+
+  async newSemanticSceneVersion(projectId: string): Promise<{ scene: SemanticSceneData }> {
+    if (this.client) return this.client.newSemanticSceneVersion(projectId);
+    throw new Error("Cloud mock newSemanticSceneVersion requires backend connection.");
+  }
+
+  async validateSemanticScene(projectId: string): Promise<SceneValidationResult> {
+    if (this.client) return this.client.validateSemanticScene(projectId);
+    return { summary: { PASS: 0, WARNING: 0, FAIL: 0, UNKNOWN: 1 }, checks: [] };
   }
 }

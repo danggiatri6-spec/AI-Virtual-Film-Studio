@@ -418,6 +418,45 @@ export interface ProjectGlobalRef {
   project_role: string | null;
 }
 
+export interface SemanticObjectItem {
+  object_id: string;
+  semantic_type: string;
+  display_name: string;
+  category: string;
+  position: number[];
+  rotation: number[];
+  dimensions: number[];
+  lock_status: string;
+  debug_color: string;
+}
+
+export interface SemanticCameraItem {
+  camera_id: string;
+  label: string;
+  position: number[];
+  target: number[];
+  lens_mm: number;
+  shot_type: string;
+  orthographic?: boolean;
+}
+
+export interface SemanticSceneData {
+  scene_id: string;
+  project_id: string;
+  environment_id: string;
+  version: number;
+  locked: boolean;
+  objects: SemanticObjectItem[];
+  cameras: SemanticCameraItem[];
+  reference_assets: Record<string, string>;
+  scene_manifest: Record<string, unknown>;
+}
+
+export interface SceneValidationResult {
+  summary: { PASS: number; WARNING: number; FAIL: number; UNKNOWN: number };
+  checks: { check: string; status: string; message: string }[];
+}
+
 export interface DesktopBridge {
   getConnectionInfo: () => Promise<{ baseUrl: string; authToken: string | null; mode: "local" }>;
   restartCore: () => Promise<{ baseUrl: string; authToken: string | null }>;

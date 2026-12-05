@@ -214,19 +214,47 @@ floor = bpy.context.active_object
 floor.name = "set_floor"
 floor.data.materials.append(make_mat("mat_floor", (0.76, 0.75, 0.72, 1.0)))
 
-# Props (fixed across shots)
+# Props (fixed across shots, semantic blockout geometry)
 for prop in DATA["frames"][0]["props"]:
     spec = DATA["prop_specs"][prop["id"]]
     w, h, d = spec["dimensions"]
     pos = prop["transform"]["position"]
     rot = prop["transform"]["rotation"]
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(pos[0], -pos[2], pos[1] + h * 0.5))
-    obj = bpy.context.active_object
-    obj.name = f"prop_{{prop['id']}}"
-    obj.scale = (w, d, h)
-    obj.rotation_euler = to_blender_rot_euler(rot)
     c = spec["color"]
-    obj.data.materials.append(make_mat(f"mat_prop_{{prop['id']}}", (c[0], c[1], c[2], 1.0)))
+    pmat = make_mat(f"mat_prop_{{prop['id']}}", (c[0], c[1], c[2], 1.0))
+    proot = bpy.data.objects.new(f"prop_{{prop['id']}}", None)
+    bpy.context.collection.objects.link(proot)
+    proot.location = to_blender_pos(pos)
+    proot.rotation_euler = to_blender_rot_euler(rot)
+
+    def _pbox(sub_name, loc, scale):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+        o = bpy.context.active_object
+        o.name = f"prop_{{prop['id']}}_{{sub_name}}"
+        o.scale = scale
+        o.data.materials.append(pmat)
+        o.parent = proot
+
+    pid_low = prop["id"].lower()
+    if "sofa" in pid_low:
+        _pbox("seat", (0.0, 0.0, h * 0.24), (w * 0.86, d * 0.88, h * 0.44))
+        _pbox("back", (0.0, -d * 0.36, h * 0.68), (w * 0.96, d * 0.18, h * 0.64))
+        _pbox("arm_l", (-w * 0.44, 0.0, h * 0.36), (w * 0.12, d * 0.9, h * 0.64))
+        _pbox("arm_r", (w * 0.44, 0.0, h * 0.36), (w * 0.12, d * 0.9, h * 0.64))
+    elif "table" in pid_low or "desk" in pid_low:
+        _pbox("top", (0.0, 0.0, h * 0.92), (w, d, h * 0.12))
+        for lx in (-w * 0.42, w * 0.42):
+            for ly in (-d * 0.42, d * 0.42):
+                _pbox("leg", (lx, ly, h * 0.43), (0.06, 0.06, h * 0.86))
+    elif "lamp" in pid_low:
+        bpy.ops.mesh.primitive_cylinder_add(radius=w * 0.45, depth=0.04, location=(0.0, 0.0, 0.02))
+        o = bpy.context.active_object; o.data.materials.append(pmat); o.parent = proot
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.025, depth=h * 0.78, location=(0.0, 0.0, h * 0.41))
+        o = bpy.context.active_object; o.data.materials.append(pmat); o.parent = proot
+        bpy.ops.mesh.primitive_cone_add(radius1=w * 0.55, radius2=w * 0.3, depth=h * 0.22, location=(0.0, 0.0, h * 0.89))
+        o = bpy.context.active_object; o.data.materials.append(pmat); o.parent = proot
+    else:
+        _pbox("body", (0.0, 0.0, h * 0.5), (w, d, h))
 
 def add_lofted_tube(bm, rings, mat_idx, segs=12, cap_ends=True):
     """Build a smooth lofted tube from [(center_vec, rx, ry, weights_dict), ...]."""

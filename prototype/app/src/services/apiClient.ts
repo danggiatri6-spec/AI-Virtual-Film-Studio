@@ -22,8 +22,10 @@ import type {
   PropProfile,
   ProviderSummary,
   RuntimeStatus,
+  SceneValidationResult,
   ScriptAnalysis,
   ScriptDocument,
+  SemanticSceneData,
   ShotItem,
   ShotProductionDecision,
 } from "../types/avfs";
@@ -516,6 +518,57 @@ export class CoreApiClient {
     return this.request<{ bible: ProjectBible }>(
       `/api/projects/${encodeURIComponent(projectId)}/bible/select-version`,
       { method: "POST", body: JSON.stringify(payload) }
+    );
+  }
+
+  getSemanticScene(projectId: string): Promise<{ scene: SemanticSceneData | null }> {
+    return this.request<{ scene: SemanticSceneData | null }>(
+      `/api/projects/${encodeURIComponent(projectId)}/semantic-scene`
+    );
+  }
+
+  composeSemanticScene(projectId: string): Promise<{ scene: SemanticSceneData; validation: SceneValidationResult }> {
+    return this.request<{ scene: SemanticSceneData; validation: SceneValidationResult }>(
+      `/api/projects/${encodeURIComponent(projectId)}/semantic-scene/compose`,
+      { method: "POST", body: "{}" }
+    );
+  }
+
+  renderSemanticSceneReferences(projectId: string): Promise<{ scene: SemanticSceneData; reference_assets: Record<string, string>; validation: SceneValidationResult }> {
+    return this.request<{ scene: SemanticSceneData; reference_assets: Record<string, string>; validation: SceneValidationResult }>(
+      `/api/projects/${encodeURIComponent(projectId)}/semantic-scene/render-references`,
+      { method: "POST", body: "{}" }
+    );
+  }
+
+  updateSemanticObject(
+    projectId: string,
+    objectId: string,
+    updates: { position?: number[]; rotation?: number[]; dimensions?: number[] }
+  ): Promise<{ scene: SemanticSceneData; validation: SceneValidationResult }> {
+    return this.request<{ scene: SemanticSceneData; validation: SceneValidationResult }>(
+      `/api/projects/${encodeURIComponent(projectId)}/semantic-scene/objects/${encodeURIComponent(objectId)}`,
+      { method: "PUT", body: JSON.stringify(updates) }
+    );
+  }
+
+  lockSemanticScene(projectId: string): Promise<{ scene: SemanticSceneData }> {
+    return this.request<{ scene: SemanticSceneData }>(
+      `/api/projects/${encodeURIComponent(projectId)}/semantic-scene/lock`,
+      { method: "POST", body: "{}" }
+    );
+  }
+
+  newSemanticSceneVersion(projectId: string): Promise<{ scene: SemanticSceneData }> {
+    return this.request<{ scene: SemanticSceneData }>(
+      `/api/projects/${encodeURIComponent(projectId)}/semantic-scene/new-version`,
+      { method: "POST", body: "{}" }
+    );
+  }
+
+  validateSemanticScene(projectId: string): Promise<SceneValidationResult> {
+    return this.request<SceneValidationResult>(
+      `/api/projects/${encodeURIComponent(projectId)}/semantic-scene/validate`
     );
   }
 }

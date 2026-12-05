@@ -23,8 +23,10 @@ import type {
   ProviderSummary,
   RuntimeEnvironment,
   RuntimeStatus,
+  SceneValidationResult,
   ScriptAnalysis,
   ScriptDocument,
+  SemanticSceneData,
   ShotItem,
   ShotProductionDecision,
 } from "../types/avfs";
@@ -148,4 +150,15 @@ export interface PlatformAdapter {
     projectId: string,
     payload: { owner_id: string; slot: string; version: number }
   ): Promise<{ bible: ProjectBible }>;
+  getSemanticScene(projectId: string): Promise<{ scene: SemanticSceneData | null }>;
+  composeSemanticScene(projectId: string): Promise<{ scene: SemanticSceneData; validation: SceneValidationResult }>;
+  renderSemanticSceneReferences(projectId: string): Promise<{ scene: SemanticSceneData; reference_assets: Record<string, string>; validation: SceneValidationResult }>;
+  updateSemanticObject(
+    projectId: string,
+    objectId: string,
+    updates: { position?: number[]; rotation?: number[]; dimensions?: number[] }
+  ): Promise<{ scene: SemanticSceneData; validation: SceneValidationResult }>;
+  lockSemanticScene(projectId: string): Promise<{ scene: SemanticSceneData }>;
+  newSemanticSceneVersion(projectId: string): Promise<{ scene: SemanticSceneData }>;
+  validateSemanticScene(projectId: string): Promise<SceneValidationResult>;
 }
