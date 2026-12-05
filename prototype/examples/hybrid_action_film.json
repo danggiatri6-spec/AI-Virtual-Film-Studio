@@ -1,0 +1,148 @@
+{
+  "format": "avfs-film",
+  "version": 1,
+  "title": "Hybrid Action Sequence",
+  "fps": 24,
+  "scenes": [
+    {
+      "id": "living_room_01",
+      "duration": 30.0,
+      "set": {"asset": "sets.modern_living_room", "units": "meters", "origin": "room_center"},
+      "props": [
+        {"id": "sofa", "asset": "props.sofa_gray", "transform": {"position": [0.0, 0.0, 0.9], "rotation": [0.0, 180.0, 0.0]}},
+        {"id": "coffee-table", "asset": "props.coffee_table_wood", "transform": {"position": [0.0, 0.0, -0.7], "rotation": [0.0, 0.0, 0.0]}},
+        {"id": "door", "asset": "props.door_white", "transform": {"position": [2.6, 0.0, 1.6], "rotation": [0.0, 90.0, 0.0]}}
+      ],
+      "actors": [
+        {
+          "id": "maya",
+          "asset": "actors.female_base",
+          "display_name": "Maya",
+          "action_tracks": [
+            {"clip": "idle", "start": 0.0, "end": 5.0, "loop": true},
+            {"clip": "walk", "start": 20.0, "end": 25.0, "blend_in": 0.25, "blend_out": 0.25, "loop": true},
+            {"clip": "reach", "start": 25.0, "end": 30.0, "blend_in": 0.25}
+          ],
+          "keyframes": [
+            {"time": 0.0, "action": "idle", "emotion": "tense", "gaze": {"target": "liam", "weight": 0.9}, "transform": {"position": [-0.7, 0.0, 0.1], "rotation": [0, 90, 0]}},
+            {"time": 20.0, "action": "walk", "emotion": "shocked", "gaze": {"target": "liam", "weight": 1.0}, "transform": {"position": [-0.7, 0.0, 0.1], "rotation": [0, 90, 0]}},
+            {"time": 25.0, "action": "reach", "emotion": "worried", "gaze": {"target": "liam", "weight": 1.0}, "transform": {"position": [0.25, 0.0, 0.1], "rotation": [0, 90, 0]}},
+            {"time": 30.0, "action": "reach", "emotion": "sad", "gaze": {"target": "liam", "weight": 1.0}, "transform": {"position": [0.25, 0.0, 0.1], "rotation": [0, 90, 0]}}
+          ]
+        },
+        {
+          "id": "liam",
+          "asset": "actors.male_base",
+          "display_name": "Liam",
+          "action_tracks": [
+            {"clip": "idle", "start": 0.0, "end": 5.0, "loop": true},
+            {"clip": "sit", "start": 20.0, "end": 30.0}
+          ],
+          "keyframes": [
+            {"time": 0.0, "action": "idle", "emotion": "nervous", "gaze": {"target": "maya", "weight": 0.9}, "transform": {"position": [0.7, 0.0, 0.1], "rotation": [0, -90, 0]}},
+            {"time": 20.0, "action": "sit", "emotion": "injured", "gaze": {"target": "maya", "weight": 0.8}, "transform": {"position": [0.75, 0.0, 0.1], "rotation": [0, -90, 0]}},
+            {"time": 30.0, "action": "sit", "emotion": "exhausted", "gaze": {"target": "maya", "weight": 0.9}, "transform": {"position": [0.75, 0.0, 0.1], "rotation": [0, -90, 0]}}
+          ]
+        }
+      ],
+      "shots": [
+        {
+          "id": "shot-01-talk",
+          "start": 0.0,
+          "end": 5.0,
+          "production_mode": "deterministic",
+          "production_status": "ready",
+          "characters": ["maya", "liam"],
+          "environment": "living_room_01",
+          "camera_description": "Two-shot across coffee table",
+          "visual_style": "3d_cel_workbench",
+          "story_beat": "Two characters talking in tension",
+          "continuity_in": {"location": "living_room_01", "lighting": "evening_warm", "character_state": {"maya": "standing", "liam": "standing"}},
+          "continuity_out": {"location": "living_room_01", "lighting": "evening_warm", "character_state": {"maya": "standing", "liam": "standing"}},
+          "camera": {"position": [0.0, 1.6, -2.8], "target": [0.0, 1.15, 0.1], "lens_mm": 45}
+        },
+        {
+          "id": "shot-02-attack",
+          "start": 5.0,
+          "end": 10.0,
+          "production_mode": "generative",
+          "production_status": "completed",
+          "characters": ["maya", "liam"],
+          "environment": "living_room_01",
+          "camera_description": "Dynamic handheld medium shot",
+          "visual_style": "3d_cel_workbench",
+          "story_beat": "Sudden attack disrupts the conversation",
+          "media_asset": "ai_attack",
+          "generation_metadata": {"provider": "mock-video-provider", "model": "mock-gen-v1", "prompt": "Sudden attack in living room"},
+          "continuity_in": {"location": "living_room_01", "lighting": "evening_warm", "character_state": {"maya": "standing", "liam": "standing"}},
+          "continuity_out": {"location": "living_room_01", "lighting": "evening_warm", "character_state": {"maya": "standing", "liam": "fighting"}},
+          "camera": {"position": [0.0, 1.5, -2.5], "target": [0.0, 1.1, 0.1], "lens_mm": 35}
+        },
+        {
+          "id": "shot-03-fight",
+          "start": 10.0,
+          "end": 16.0,
+          "production_mode": "generative",
+          "production_status": "completed",
+          "characters": ["maya", "liam"],
+          "environment": "living_room_01",
+          "camera_description": "Wide action angle",
+          "visual_style": "3d_cel_workbench",
+          "story_beat": "Fast-paced fight sequence",
+          "media_asset": "ai_fight",
+          "generation_metadata": {"provider": "mock-video-provider", "model": "mock-gen-v1", "prompt": "Fight sequence in living room"},
+          "continuity_in": {"location": "living_room_01", "lighting": "evening_warm", "character_state": {"maya": "standing", "liam": "fighting"}},
+          "continuity_out": {"location": "living_room_01", "lighting": "evening_warm", "character_state": {"maya": "standing", "liam": "fighting"}},
+          "camera": {"position": [0.0, 1.7, -3.2], "target": [0.0, 1.0, 0.1], "lens_mm": 32}
+        },
+        {
+          "id": "shot-04-conclusion",
+          "start": 16.0,
+          "end": 20.0,
+          "production_mode": "generative",
+          "production_status": "completed",
+          "characters": ["maya", "liam"],
+          "environment": "living_room_01",
+          "camera_description": "Low angle impact",
+          "visual_style": "3d_cel_workbench",
+          "story_beat": "Liam falls to the floor",
+          "media_asset": "ai_conclusion",
+          "generation_metadata": {"provider": "mock-video-provider", "model": "mock-gen-v1", "prompt": "Fight conclusion, character falls"},
+          "continuity_in": {"location": "living_room_01", "lighting": "evening_warm", "character_state": {"maya": "standing", "liam": "fighting"}},
+          "continuity_out": {"location": "living_room_01", "lighting": "evening_warm", "character_state": {"maya": "standing", "liam": "fallen"}},
+          "camera": {"position": [0.2, 1.2, -2.4], "target": [0.4, 0.8, 0.1], "lens_mm": 40}
+        },
+        {
+          "id": "shot-05-approach",
+          "start": 20.0,
+          "end": 25.0,
+          "production_mode": "deterministic",
+          "production_status": "ready",
+          "characters": ["maya", "liam"],
+          "environment": "living_room_01",
+          "camera_description": "Medium tracking shot",
+          "visual_style": "3d_cel_workbench",
+          "story_beat": "Maya approaches the fallen Liam",
+          "continuity_in": {"location": "living_room_01", "lighting": "evening_warm", "character_state": {"maya": "standing", "liam": "fallen"}},
+          "continuity_out": {"location": "living_room_01", "lighting": "evening_warm", "character_state": {"maya": "kneeling", "liam": "fallen"}},
+          "camera": {"position": [0.1, 1.5, -2.4], "target": [0.3, 1.0, 0.1], "lens_mm": 50}
+        },
+        {
+          "id": "shot-06-dialogue",
+          "start": 25.0,
+          "end": 30.0,
+          "production_mode": "deterministic",
+          "production_status": "ready",
+          "characters": ["maya", "liam"],
+          "environment": "living_room_01",
+          "camera_description": "Close two-shot",
+          "visual_style": "3d_cel_workbench",
+          "story_beat": "Emotional dialogue",
+          "continuity_in": {"location": "living_room_01", "lighting": "evening_warm", "character_state": {"maya": "kneeling", "liam": "fallen"}},
+          "continuity_out": {"location": "living_room_01", "lighting": "evening_warm", "character_state": {"maya": "kneeling", "liam": "fallen"}},
+          "camera": {"position": [0.4, 1.35, -1.75], "target": [0.45, 1.05, 0.1], "lens_mm": 65}
+        }
+      ]
+    }
+  ]
+}

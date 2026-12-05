@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .easing import EASES
+from .shot_ir import PRODUCTION_MODES, PRODUCTION_STATUSES
 
 
 class FilmFormatError(ValueError):
@@ -231,6 +232,25 @@ def _validate_shots(shots: Any, sid: str, duration: float) -> None:
 
         if "camera" in shot:
             _validate_camera(shot["camera"], f"Scene {sid} shot {shot_id}", start, end)
+        _validate_shot_ir_fields(shot, f"Scene {sid} shot {shot_id}")
+
+
+def _validate_shot_ir_fields(shot: dict[str, Any], context: str) -> None:
+    if "production_mode" in shot and shot["production_mode"] not in PRODUCTION_MODES:
+        raise FilmFormatError(f"{context}: invalid production_mode '{shot['production_mode']}'.")
+    if "production_status" in shot and shot["production_status"] not in PRODUCTION_STATUSES:
+        raise FilmFormatError(f"{context}: invalid production_status '{shot['production_status']}'.")
+    for list_key in ("characters", "input_references"):
+        if list_key in shot:
+            val = shot[list_key]
+            if not isinstance(val, list) or not all(isinstance(x, str) and x.strip() for x in val):
+                raise FilmFormatError(f"{context}: {list_key} must be a list of non-empty strings.")
+    for opt_str in ("environment", "camera_description", "visual_style", "story_beat", "media_asset"):
+        if opt_str in shot and shot[opt_str] is not None and not isinstance(shot[opt_str], str):
+            raise FilmFormatError(f"{context}: {opt_str} must be a string.")
+    for opt_dict in ("continuity_in", "continuity_out", "generation_metadata"):
+        if opt_dict in shot and shot[opt_dict] is not None and not isinstance(shot[opt_dict], dict):
+            raise FilmFormatError(f"{context}: {opt_dict} must be an object.")
 
 
 def _validate_camera(camera: Any, context: str, shot_start: float, shot_end: float) -> None:

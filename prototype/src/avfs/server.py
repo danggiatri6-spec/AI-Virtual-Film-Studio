@@ -17,7 +17,10 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from . import mcp_server, project
+from .continuity import check_continuity
 from .film import FilmFormatError
+from .media_registry import MediaAssetRegistry, MediaRegistryError
+from .video_gen import MockVideoGenerationProvider
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 MAX_BODY = 16 * 1024 * 1024
@@ -28,6 +31,8 @@ class StudioBackend:
 
     def __init__(self, projects_root: str | Path) -> None:
         self.projects_root = mcp_server.configure(projects_root)
+        self.media_registry = MediaAssetRegistry(self.projects_root)
+        self.video_provider = MockVideoGenerationProvider(self.projects_root / ".gen_work")
         self.lock = threading.RLock()
         self.jobs: dict[str, dict[str, Any]] = {}
 
@@ -128,6 +133,21 @@ def make_handler(backend: StudioBackend):
                     return self._send_file(WEB_DIR / path.lstrip("/"))
                 if path == "/api/projects":
                     return self._send(mcp_server.list_projects())
+                if path == "/api/media":
+                    assets = [
+                        {
+                            "asset_id": a.asset_id,
+                            "media_type": a.media_type,
+                            "duration": a.duration,
+                            "source_type": a.source_type,
+                            "checksum": a.checksum,
+                        }
+                        for a in backend.media_registry.list_assets()
+                    ]
+                    return self._send({"assets": assets})
+                if path.startswith("/api/media/") and path.endswith("/file"):
+                    aid = path[len("/api/media/") : -len("/file")].strip("/")
+                    return self._send_file(backend.media_registry.resolve_asset_path(aid))
                 if path.startswith("/api/series/") and path.endswith("/episodes"):
                     sid = path[len("/api/series/") : -len("/episodes")].strip("/")
                     return self._send({"episodes": mcp_server.list_episodes(sid)})
@@ -139,6 +159,10 @@ def make_handler(backend: StudioBackend):
                     if rest.endswith("/film"):
                         pid = rest[: -len("/film")].strip("/")
                         return self._send(mcp_server.get_film(pid))
+                    if rest.endswith("/continuity"):
+                        pid = rest[: -len("/continuity")].strip("/")
+                        film = project.load_effective_film(backend.projects_root, pid)
+                        return self._send({"warnings": check_continuity(film)})
                     if "/renders/" in rest:
                         pid, rel = rest.split("/renders/", 1)
                         pdir = project.resolve_project_dir(backend.projects_root, pid)
@@ -147,7 +171,7 @@ def make_handler(backend: StudioBackend):
                             return self._send({"error": "Render artifact not found"}, 404)
                         return self._send_file(target)
                 return self._send({"error": "Not found"}, 404)
-            except (project.ProjectError, FilmFormatError, ValueError) as exc:
+            except (project.ProjectError, MediaRegistryError, FilmFormatError, ValueError) as exc:
                 return self._send({"error": str(exc)}, 400)
 
         def do_POST(self) -> None:
@@ -188,6 +212,34 @@ def make_handler(backend: StudioBackend):
                                 expected_revision=body.get("expected_revision"),
                             )
                         )
+                    if rest.endswith("/shot-meta"):
+                        pid = rest[: -len("/shot-meta")].strip("/")
+                        doc = mcp_server.get_film(pid)
+                        film = doc["film"]
+                        sid = body["shot_id"]
+                        found = False
+                        for sc in film["scenes"]:
+                            for sh in sc.get("shots", []):
+                                if sh["id"] == sid:
+                                    for k in ("production_mode", "production_status", "story_beat", "media_asset", "continuity_in", "continuity_out"):
+                                        if k in body:
+                                            sh[k] = body[k]
+                                    found = True
+                        if not found:
+                            raise FilmFormatError(f"Shot '{sid}' not found.")
+                        saved = project.save_film(backend.projects_root, pid, film, expected_revision=body.get("expected_revision"))
+                        return self._send({"project_id": pid, "shot_id": sid, "revision": saved["revision"]})
+                    if rest.endswith("/generate"):
+                        pid = rest[: -len("/generate")].strip("/")
+                        prompt = body.get("prompt", "Generated shot")
+                        dur = float(body.get("duration", 4.0))
+
+                        def _gen_work():
+                            tid = backend.video_provider.generate_video(prompt, duration=dur)
+                            asset = backend.video_provider.retrieve_video(tid, backend.media_registry)
+                            return {"task_id": tid, "asset_id": asset.asset_id, "status": "completed"}
+
+                        return self._send(backend.start_job(pid, "generate", _gen_work), 202)
                     if rest.endswith("/preview"):
                         pid = rest[: -len("/preview")].strip("/")
                         job = backend.start_job(

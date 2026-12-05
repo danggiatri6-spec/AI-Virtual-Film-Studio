@@ -98,6 +98,7 @@ Optional actor-execution adapters: SL, then UVW
 - [x] MVP-07: Scene Asset Registry (`living_room_01`), semantic spatial relation resolver, 6-shot Camera Director, `StoryBeat` IR planner, and 31s end-to-end short drama (`quiet_reunion.json`) rendered to 24 FPS 720p MP4
 - [x] MVP-08: 3D Cel Studio (`LLMDirectorBackend`, causal `PerformanceEvent` layer, `Reaction Shot` + continuity validation, shot-level `--incremental` / `--shot` rendering, and 60s emotional short drama `sixty_second_drama.json`)
 - [x] MVP-09: Cel Studio Production Framework integration (`project.py` series/episode inheritance & `revision` locking, `mcp_server.py` 14+ MCP tools, `server.py` + `web/` 3D Cel Studio UI, and `easing.py` Cel easing curves)
+- [x] MVP-10: Hybrid Shot Pipeline (`shot_ir.py` `deterministic`/`generative`/`hybrid` modes, `media_registry.py`, `video_gen.py` async provider adapter, `hybrid.py` mixed timeline + Blender VSE MP4 assembly, `continuity.py` warnings, and 30s `hybrid_action_film.json`)
 
 ## Preview screenshots (`The Quiet Reunion`)
 

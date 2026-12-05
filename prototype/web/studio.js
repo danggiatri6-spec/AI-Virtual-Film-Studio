@@ -34,16 +34,39 @@ async function selectProject(p) {
   await openFilm(p.id);
 }
 
+async function loadMedia() {
+  const { assets } = await api("/api/media");
+  const ml = document.getElementById("media-list");
+  ml.innerHTML = "";
+  for (const a of assets) {
+    const li = document.createElement("li");
+    li.textContent = `${a.asset_id} [${a.media_type}]`;
+    li.onclick = () => {
+      if (a.media_type === "video") {
+        const vid = document.getElementById("final-video");
+        vid.src = `/api/media/${encodeURIComponent(a.asset_id)}/file`;
+        vid.hidden = false;
+      }
+    };
+    ml.appendChild(li);
+  }
+}
+
 async function openFilm(pid) {
   currentPid = pid;
   const data = await api(`/api/projects/${pid}/film`);
+  const cont = await api(`/api/projects/${pid}/continuity`);
   document.getElementById("rev-label").textContent = `rev: ${data.revision}`;
+  document.getElementById("continuity-json").textContent = cont.warnings.length
+    ? JSON.stringify(cont.warnings, null, 2)
+    : "No continuity warnings.";
   document.getElementById("inspector-json").textContent = JSON.stringify(data.film.scenes[0], null, 2);
   const sl = document.getElementById("shot-list");
   sl.innerHTML = "";
   for (const shot of data.film.scenes[0].shots || []) {
+    const mode = shot.production_mode || "deterministic";
     const li = document.createElement("li");
-    li.textContent = `${shot.id} (${shot.start}s–${shot.end}s)`;
+    li.textContent = `${shot.id} [${mode}] (${shot.start}s–${shot.end}s)`;
     sl.appendChild(li);
   }
 }
@@ -82,3 +105,4 @@ document.getElementById("btn-final").onclick = async () => {
 };
 
 loadProjects();
+loadMedia();
