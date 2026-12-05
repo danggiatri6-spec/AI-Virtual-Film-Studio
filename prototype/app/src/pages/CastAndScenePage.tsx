@@ -10,7 +10,7 @@ import type {
   PropProfile,
 } from "../types/avfs";
 
-type BibleTab = "characters" | "environments" | "props";
+type BibleTab = "characters" | "environments" | "props" | "global";
 
 const MARKER_COLOR_OPTIONS = [
   { hex: "#2563EB", label: "蓝色" },
@@ -40,6 +40,9 @@ export function CastAndScenePage() {
   const [scenes, setScenes] = useState<CastScene[]>([]);
   const [impactNotice, setImpactNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [globalQueryText, setGlobalQueryText] = useState("");
+  const [globalTypeFilter, setGlobalTypeFilter] = useState("");
+  const [importRole, setImportRole] = useState("");
 
   const castQuery = useQuery({
     queryKey: ["cast", mode, selectedProjectId],
@@ -51,6 +54,32 @@ export function CastAndScenePage() {
     queryKey: ["bible", mode, selectedProjectId],
     queryFn: () => adapter.getBible(selectedProjectId!),
     enabled: Boolean(selectedProjectId),
+  });
+
+  const globalAssetsQuery = useQuery({
+    queryKey: ["global-assets", mode, globalQueryText, globalTypeFilter],
+    queryFn: () => adapter.listGlobalAssets({ q: globalQueryText, asset_type: globalTypeFilter || undefined }),
+  });
+
+  const publishGlobalMutation = useMutation({
+    mutationFn: (localAssetId: string) => adapter.publishToGlobalLibrary(selectedProjectId!, localAssetId),
+    onSuccess: (res) => {
+      setActionError(null);
+      setImpactNotice(`已发布到全局永久资产库：${res.global_version.global_asset_id} (v${res.global_version.version_number})`);
+      void queryClient.invalidateQueries({ queryKey: ["global-assets"] });
+    },
+    onError: (err: Error) => setActionError(err.message),
+  });
+
+  const importGlobalMutation = useMutation({
+    mutationFn: (payload: { global_asset_id: string; version_id?: string; mode: "REFERENCE" | "FORK" }) =>
+      adapter.importGlobalAsset(selectedProjectId!, { ...payload, project_role: importRole || undefined }),
+    onSuccess: (res) => {
+      setActionError(null);
+      setImpactNotice(`已添加到当前项目：${res.local_asset_id}`);
+      invalidateBible();
+    },
+    onError: (err: Error) => setActionError(err.message),
   });
 
   useEffect(() => {
@@ -295,6 +324,13 @@ export function CastAndScenePage() {
         >
           道具 ({bible?.props.length ?? 0})
         </button>
+        <button
+          type="button"
+          className={`avfs-btn ${bibleTab === "global" ? "avfs-btn-primary" : "avfs-btn-secondary"}`}
+          onClick={() => setBibleTab("global")}
+        >
+          全局永久资产库 ({globalAssetsQuery.data?.length ?? 0})
+        </button>
       </div>
 
       {!bible && (
@@ -392,6 +428,13 @@ export function CastAndScenePage() {
                   onClick={() => updateCharMutation.mutate({ id: c.character_id, updates: { status: c.status === "LOCKED" ? "REVIEW" : "LOCKED" } })}
                 >
                   {c.status === "LOCKED" ? "解锁修改" : "确认并锁定"}
+                </button>
+                <button
+                  type="button"
+                  className="avfs-btn avfs-btn-secondary"
+                  onClick={() => publishGlobalMutation.mutate(c.character_id)}
+                >
+                  保存到全局库
                 </button>
               </div>
             </div>
@@ -492,6 +535,77 @@ export function CastAndScenePage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {bibleTab === "global" && (
+        <div>
+          <div className="avfs-card" style={{ marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+            <input
+              className="avfs-input"
+              style={{ maxWidth: 240 }}
+              placeholder="搜索全局人物/环境/道具/标签..."
+              value={globalQueryText}
+              onChange={(e) => setGlobalQueryText(e.target.value)}
+            />
+            <select
+              className="avfs-input"
+              style={{ width: "auto" }}
+              value={globalTypeFilter}
+              onChange={(e) => setGlobalTypeFilter(e.target.value)}
+            >
+              <option value="">全部类型</option>
+              <option value="CHARACTER">人物 (CHARACTER)</option>
+              <option value="ENVIRONMENT">环境 (ENVIRONMENT)</option>
+              <option value="PROP">道具 (PROP)</option>
+              <option value="COSTUME">服装 (COSTUME)</option>
+              <option value="VISUAL_STYLE">视觉风格 (VISUAL_STYLE)</option>
+            </select>
+            <input
+              className="avfs-input"
+              style={{ maxWidth: 200 }}
+              placeholder="在本项目角色定位(如 女主角)"
+              value={importRole}
+              onChange={(e) => setImportRole(e.target.value)}
+            />
+          </div>
+          <div className="avfs-grid-2">
+            {(globalAssetsQuery.data ?? []).map((ga) => (
+              <div className="avfs-card" key={ga.version_id}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <strong>{ga.name} · {ga.asset_type}</strong>
+                  <span className="avfs-badge">v{ga.version_number}</span>
+                </div>
+                <p className="avfs-muted" style={{ fontSize: 12, marginTop: 4 }}>
+                  {ga.global_asset_id} · 来源：{ga.source_project_id || "全局"} · 使用 {ga.usage_count ?? 0} 次
+                </p>
+                <p style={{ fontSize: 13, marginTop: 6 }}>{ga.description}</p>
+                {ga.files?.[0] && (
+                  <img
+                    src={adapter.resolveMediaUrl(`/api/global-assets/files/${encodeURIComponent(ga.files[0])}`)}
+                    alt={ga.name}
+                    style={{ width: 96, height: 96, objectFit: "cover", borderRadius: 6, marginTop: 6 }}
+                  />
+                )}
+                <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                  <button
+                    type="button"
+                    className="avfs-btn avfs-btn-primary"
+                    onClick={() => importGlobalMutation.mutate({ global_asset_id: ga.global_asset_id, version_id: ga.version_id, mode: "REFERENCE" })}
+                  >
+                    引用到本项目 (REFERENCE)
+                  </button>
+                  <button
+                    type="button"
+                    className="avfs-btn avfs-btn-secondary"
+                    onClick={() => importGlobalMutation.mutate({ global_asset_id: ga.global_asset_id, version_id: ga.version_id, mode: "FORK" })}
+                  >
+                    复制分支 (FORK)
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

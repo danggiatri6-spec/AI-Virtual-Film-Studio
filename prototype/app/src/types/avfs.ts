@@ -367,6 +367,36 @@ export interface ContinuityAuditResult {
   }[];
 }
 
+export interface GlobalAssetItem {
+  global_asset_id: string;
+  version_id: string;
+  version_number: number;
+  asset_type: string;
+  name: string;
+  description: string;
+  metadata: Record<string, unknown>;
+  reference_images: string[];
+  files: string[];
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+  source_project_id: string | null;
+  parent_version_id: string | null;
+  content_hash: string;
+  usage_count?: number;
+}
+
+export interface ProjectGlobalRef {
+  ref_id: string;
+  project_id: string;
+  local_asset_id: string;
+  global_asset_id: string;
+  version_id: string;
+  version_number: number;
+  mode: "REFERENCE" | "FORK";
+  project_role: string | null;
+}
+
 export interface DesktopBridge {
   getConnectionInfo: () => Promise<{ baseUrl: string; authToken: string | null; mode: "local" }>;
   restartCore: () => Promise<{ baseUrl: string; authToken: string | null }>;

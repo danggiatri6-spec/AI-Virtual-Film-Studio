@@ -1387,6 +1387,8 @@ def build_asset_manifest(
     model_id: str = "unknown",
     generation_params: dict[str, Any] | None = None,
     prompt_version: str = "v1",
+    global_refs: list[dict[str, Any]] | None = None,
+    generation_task_id: str | None = None,
 ) -> dict[str, Any]:
     """Build a complete traceable AssetManifest for any shot, keyframe, image, or video generation task."""
     char_assets = [
@@ -1436,8 +1438,166 @@ def build_asset_manifest(
             "version": vs_bind.get("style_version", 1),
         },
         "actual_input_references": list(shot.get("input_references") or []),
+        "global_assets": [
+            {
+                "global_asset_id": r.get("global_asset_id"),
+                "version_id": r.get("version_id"),
+                "local_asset_id": r.get("local_asset_id"),
+                "mode": r.get("mode"),
+                "project_role": r.get("project_role"),
+            }
+            for r in (global_refs or [])
+        ],
+        "generation_task_id": generation_task_id,
         "provider_id": provider_id,
         "model_id": model_id,
         "generation_params": dict(generation_params or {}),
         "prompt_version": prompt_version,
     }
+
+
+def publish_bible_asset_to_global(
+    projects_root: str | Path,
+    project_id: str,
+    bible: ProjectBible,
+    local_asset_id: str,
+    *,
+    tags: list[str] | None = None,
+) -> dict[str, Any]:
+    """Publish a Character, Environment, Prop, Costume, or Visual Style from Project Bible to GlobalAssetLibrary."""
+    from .global_assets import GlobalAssetLibrary
+
+    root = Path(projects_root)
+    lib = GlobalAssetLibrary(root)
+    reg = UnifiedAssetRegistry(root)
+    key = local_asset_id.strip().upper()
+
+    file_paths: list[Path] = []
+    if key.startswith("CHAR_"):
+        obj = bible.get_character_by_id(key)
+        if not obj:
+            raise ValueError(f"Character '{local_asset_id}' not found.")
+        for slot in obj.reference_sheets.values():
+            if slot.asset_id and slot.status != "FAILED":
+                file_paths.append(reg.resolve_storage_path(slot.asset_id))
+        ver = lib.create_asset(
+            asset_type="CHARACTER",
+            name=obj.name,
+            description=f"{obj.age} {obj.gender}, {obj.hairstyle}({obj.hair_color}), {obj.outfit}",
+            metadata={"profile": obj.to_dict()},
+            file_paths=file_paths,
+            tags=tags or [obj.gender, obj.hair_color, "character"],
+            source_project_id=project_id,
+        )
+    elif key.startswith("ENV_"):
+        obj = bible.get_environment_by_id(key)
+        if not obj:
+            raise ValueError(f"Environment '{local_asset_id}' not found.")
+        for slot in obj.reference_views.values():
+            if slot.asset_id and slot.status != "FAILED":
+                file_paths.append(reg.resolve_storage_path(slot.asset_id))
+        ver = lib.create_asset(
+            asset_type="ENVIRONMENT",
+            name=obj.name,
+            description=obj.dimensions_and_layout,
+            metadata={"profile": obj.to_dict()},
+            file_paths=file_paths,
+            tags=tags or [obj.indoor_outdoor, obj.time_and_weather, "environment"],
+            source_project_id=project_id,
+        )
+    elif key.startswith("PROP_"):
+        obj = bible.get_prop_by_id(key)
+        if not obj:
+            raise ValueError(f"Prop '{local_asset_id}' not found.")
+        if obj.reference_image.asset_id and obj.reference_image.status != "FAILED":
+            file_paths.append(reg.resolve_storage_path(obj.reference_image.asset_id))
+        ver = lib.create_asset(
+            asset_type="PROP",
+            name=obj.name,
+            description=obj.description,
+            metadata={"profile": obj.to_dict()},
+            file_paths=file_paths,
+            tags=tags or [obj.material, "prop"],
+            source_project_id=project_id,
+        )
+    else:
+        raise ValueError(f"Unsupported Bible asset prefix for '{local_asset_id}'.")
+
+    link = lib.link_asset_to_project(
+        project_id=project_id,
+        local_asset_id=key,
+        global_asset_id=ver.global_asset_id,
+        version_id=ver.version_id,
+        mode="REFERENCE",
+    )
+    return {"global_version": ver.to_dict(), "project_link": link}
+
+
+def import_global_asset_into_bible(
+    projects_root: str | Path,
+    project_id: str,
+    bible: ProjectBible,
+    global_asset_id: str,
+    *,
+    version_id: str | None = None,
+    mode: str = "REFERENCE",
+    project_role: str | None = None,
+) -> dict[str, Any]:
+    """Import a Global Asset into a Project Bible under REFERENCE or FORK mode with role separation."""
+    from .global_assets import GlobalAssetLibrary
+
+    lib = GlobalAssetLibrary(projects_root)
+    ver = lib.get_asset_version(global_asset_id, version_id)
+    if ver is None:
+        raise ValueError(f"Global asset '{global_asset_id}' not found.")
+
+    local_id = ""
+    if ver.asset_type == "CHARACTER":
+        idx = len(bible.characters) + 1
+        local_id = f"CHAR_{idx:03d}"
+        prof_data = dict((ver.metadata or {}).get("profile") or {})
+        marker = SYSTEM_MARKER_PALETTE[(idx - 1) % len(SYSTEM_MARKER_PALETTE)]
+        if prof_data:
+            prof_data["character_id"] = local_id
+            prof_data["actor_id"] = prof_data.get("actor_id") or ver.name.lower()
+            prof_data["system_marker_color"] = marker["hex"]
+            prof_data["system_marker_color_name"] = marker["name"]
+            prof_data["status"] = "APPROVED" if mode.upper() == "REFERENCE" else "REVIEW"
+            cprof = CharacterProfile.from_dict(prof_data)
+        else:
+            cprof = _build_character_defaults(char_id=local_id, actor_id=ver.name.lower(), name=ver.name, marker=marker)
+        bible.characters.append(cprof)
+    elif ver.asset_type == "ENVIRONMENT":
+        idx = len(bible.environments) + 1
+        local_id = f"ENV_{idx:03d}"
+        prof_data = dict((ver.metadata or {}).get("profile") or {})
+        if prof_data:
+            prof_data["environment_id"] = local_id
+            prof_data["status"] = "APPROVED" if mode.upper() == "REFERENCE" else "REVIEW"
+            eprof = EnvironmentProfile.from_dict(prof_data)
+        else:
+            eprof = EnvironmentProfile(environment_id=local_id, scene_id=f"scene_{idx:02d}", name=ver.name)
+        bible.environments.append(eprof)
+    elif ver.asset_type == "PROP":
+        idx = len(bible.props) + 1
+        local_id = f"PROP_{idx:03d}"
+        prof_data = dict((ver.metadata or {}).get("profile") or {})
+        if prof_data:
+            prof_data["prop_id"] = local_id
+            pprof = PropProfile.from_dict(prof_data)
+        else:
+            pprof = PropProfile(prop_id=local_id, object_id=ver.name.lower().replace(" ", "_"), name=ver.name, description=ver.description)
+        bible.props.append(pprof)
+    else:
+        local_id = f"{ver.asset_type}_{len(bible.revision_log) + 1:03d}"
+
+    link = lib.link_asset_to_project(
+        project_id=project_id,
+        local_asset_id=local_id,
+        global_asset_id=ver.global_asset_id,
+        version_id=ver.version_id,
+        mode=mode,
+        project_role=project_role,
+    )
+    save_bible(Path(projects_root) / project_id, bible)
+    return {"local_asset_id": local_id, "project_link": link, "bible": bible.to_dict()}

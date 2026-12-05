@@ -9,12 +9,14 @@ import type {
   ContinuityAuditResult,
   EnvironmentProfile,
   GenerationAttemptItem,
+  GlobalAssetItem,
   HealthStatus,
   JobRecord,
   KeyframePlan,
   KeyframeRecommendation,
   ProjectBible,
   ProjectDetail,
+  ProjectGlobalRef,
   ProjectSummary,
   ProductionPlan,
   PropProfile,
@@ -290,5 +292,28 @@ export class LocalPlatform implements PlatformAdapter {
 
   auditBibleContinuity(projectId: string): Promise<ContinuityAuditResult> {
     return this.client.auditBibleContinuity(projectId);
+  }
+
+  listGlobalAssets(params?: { q?: string; asset_type?: string; tags?: string; sort_by?: string }): Promise<GlobalAssetItem[]> {
+    return this.client.listGlobalAssets(params);
+  }
+
+  getGlobalAssetDetail(globalAssetId: string): Promise<{ asset: GlobalAssetItem; versions: GlobalAssetItem[] }> {
+    return this.client.getGlobalAssetDetail(globalAssetId);
+  }
+
+  publishToGlobalLibrary(projectId: string, localAssetId: string, tags?: string[]): Promise<{ global_version: GlobalAssetItem }> {
+    return this.client.publishToGlobalLibrary(projectId, localAssetId, tags);
+  }
+
+  importGlobalAsset(
+    projectId: string,
+    payload: { global_asset_id: string; version_id?: string; mode: "REFERENCE" | "FORK"; project_role?: string }
+  ): Promise<{ local_asset_id: string; bible: ProjectBible }> {
+    return this.client.importGlobalAsset(projectId, payload);
+  }
+
+  listProjectGlobalRefs(projectId: string): Promise<ProjectGlobalRef[]> {
+    return this.client.listProjectGlobalRefs(projectId);
   }
 }

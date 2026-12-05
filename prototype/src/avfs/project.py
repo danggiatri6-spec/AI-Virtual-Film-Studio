@@ -407,7 +407,11 @@ def delete_project(projects_root: str | Path, project_id: str) -> dict[str, Any]
     pdir = resolve_project_dir(projects_root, project_id)
     if not pdir.exists():
         raise ProjectError(f"Project '{project_id}' not found.")
+    from .global_assets import GlobalAssetLibrary
+
     shutil.rmtree(pdir)
+    # Only detach project reference rows; never delete permanent global assets
+    GlobalAssetLibrary(projects_root).detach_project(project_id)
     return {"deleted": True, "project_id": project_id}
 
 

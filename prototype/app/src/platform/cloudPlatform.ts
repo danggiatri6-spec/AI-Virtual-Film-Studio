@@ -9,12 +9,14 @@ import type {
   ContinuityAuditResult,
   EnvironmentProfile,
   GenerationAttemptItem,
+  GlobalAssetItem,
   HealthStatus,
   JobRecord,
   KeyframePlan,
   KeyframeRecommendation,
   ProjectBible,
   ProjectDetail,
+  ProjectGlobalRef,
   ProjectSummary,
   ProductionPlan,
   PropProfile,
@@ -514,5 +516,33 @@ export class CloudPlatform implements PlatformAdapter {
   async auditBibleContinuity(projectId: string): Promise<ContinuityAuditResult> {
     if (this.client) return this.client.auditBibleContinuity(projectId);
     return { summary: { PASS: 0, WARNING: 0, FAIL: 0, UNKNOWN: 1 }, findings: [] };
+  }
+
+  async listGlobalAssets(params?: { q?: string; asset_type?: string; tags?: string; sort_by?: string }): Promise<GlobalAssetItem[]> {
+    if (this.client) return this.client.listGlobalAssets(params);
+    return [];
+  }
+
+  async getGlobalAssetDetail(globalAssetId: string): Promise<{ asset: GlobalAssetItem; versions: GlobalAssetItem[] }> {
+    if (this.client) return this.client.getGlobalAssetDetail(globalAssetId);
+    throw new Error("Cloud mock getGlobalAssetDetail requires backend connection.");
+  }
+
+  async publishToGlobalLibrary(projectId: string, localAssetId: string, tags?: string[]): Promise<{ global_version: GlobalAssetItem }> {
+    if (this.client) return this.client.publishToGlobalLibrary(projectId, localAssetId, tags);
+    throw new Error("Cloud mock publishToGlobalLibrary requires backend connection.");
+  }
+
+  async importGlobalAsset(
+    projectId: string,
+    payload: { global_asset_id: string; version_id?: string; mode: "REFERENCE" | "FORK"; project_role?: string }
+  ): Promise<{ local_asset_id: string; bible: ProjectBible }> {
+    if (this.client) return this.client.importGlobalAsset(projectId, payload);
+    throw new Error("Cloud mock importGlobalAsset requires backend connection.");
+  }
+
+  async listProjectGlobalRefs(projectId: string): Promise<ProjectGlobalRef[]> {
+    if (this.client) return this.client.listProjectGlobalRefs(projectId);
+    return [];
   }
 }

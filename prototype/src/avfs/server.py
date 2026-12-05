@@ -38,8 +38,10 @@ from .bible import (
     create_new_asset_version,
     extract_bibles_from_script_or_film,
     generate_bible_references,
+    import_global_asset_into_bible,
     load_bible,
     lock_bible_assets,
+    publish_bible_asset_to_global,
     save_bible,
     update_character_profile,
     update_environment_profile,
@@ -47,6 +49,7 @@ from .bible import (
 )
 from .continuity import audit_asset_continuity, check_continuity
 from .film import FilmFormatError
+from .global_assets import GlobalAssetLibrary
 from .planner import bind_bibles_to_film, plan_storyboard_with_bibles
 from .job_workers import register_default_executors
 from .jobs import Job, JobError, JobManager
@@ -266,6 +269,34 @@ def make_handler(backend: StudioBackend):
                             ]
                         }
                     )
+                if path == "/api/global-assets":
+                    qs = parse_qs(parsed.query)
+                    lib = GlobalAssetLibrary(backend.projects_root)
+                    raw_tags = qs.get("tags", [""])[0]
+                    tags = [t.strip() for t in raw_tags.split(",") if t.strip()] if raw_tags else None
+                    items = lib.search_assets(
+                        query=qs.get("q", [""])[0],
+                        asset_type=qs.get("asset_type", [None])[0],
+                        tags=tags,
+                        sort_by=qs.get("sort_by", ["created_at"])[0],
+                    )
+                    return self._send({"assets": items})
+                if path.startswith("/api/global-assets/files/"):
+                    fname = path[len("/api/global-assets/files/") :].strip("/")
+                    lib = GlobalAssetLibrary(backend.projects_root)
+                    return self._send_file(lib.resolve_file_path(fname))
+                if path.startswith("/api/global-assets/"):
+                    gid = path[len("/api/global-assets/") :].strip("/")
+                    lib = GlobalAssetLibrary(backend.projects_root)
+                    latest = lib.get_asset_version(gid)
+                    if latest is None:
+                        return self._send({"error": "Global asset not found"}, 404)
+                    return self._send(
+                        {
+                            "asset": latest.to_dict(),
+                            "versions": [v.to_dict() for v in lib.list_versions(gid)],
+                        }
+                    )
                 if path == "/api/assets":
                     qs = parse_qs(parsed.query)
                     reg = project.get_project_asset_registry(backend.projects_root)
@@ -281,6 +312,41 @@ def make_handler(backend: StudioBackend):
                     aid = path[len("/api/assets/") : -len("/file")].strip("/")
                     reg = project.get_project_asset_registry(backend.projects_root)
                     return self._send_file(reg.resolve_storage_path(aid))
+                if path == "/api/global-assets":
+                    lib = GlobalAssetLibrary(backend.projects_root)
+                    ver = lib.create_asset(
+                        asset_type=str(body.get("asset_type") or "OTHER"),
+                        name=str(body["name"]),
+                        description=str(body.get("description") or ""),
+                        metadata=body.get("metadata"),
+                        reference_images=body.get("reference_images"),
+                        file_paths=body.get("file_paths"),
+                        tags=body.get("tags"),
+                        source_project_id=body.get("source_project_id"),
+                    )
+                    return self._send({"asset": ver.to_dict()}, 201)
+                if path == "/api/global-assets/backup":
+                    lib = GlobalAssetLibrary(backend.projects_root)
+                    out = lib.export_backup(body.get("backup_path") or (backend.projects_root / ".avfs_global_assets" / "backup.zip"))
+                    return self._send({"backup_path": str(out)})
+                if path == "/api/global-assets/restore":
+                    lib = GlobalAssetLibrary(backend.projects_root)
+                    res = lib.restore_backup(body["backup_path"])
+                    return self._send(res)
+                if path.startswith("/api/global-assets/") and path.endswith("/versions"):
+                    gid = path[len("/api/global-assets/") : -len("/versions")].strip("/")
+                    lib = GlobalAssetLibrary(backend.projects_root)
+                    ver = lib.create_new_version(
+                        gid,
+                        name=body.get("name"),
+                        description=body.get("description"),
+                        metadata=body.get("metadata"),
+                        reference_images=body.get("reference_images"),
+                        file_paths=body.get("file_paths"),
+                        tags=body.get("tags"),
+                        source_project_id=body.get("source_project_id"),
+                    )
+                    return self._send({"asset": ver.to_dict()}, 201)
                 if path == "/api/projects":
                     qs = parse_qs(parsed.query)
                     q = qs.get("q", [None])[0]
@@ -524,6 +590,10 @@ def make_handler(backend: StudioBackend):
                                 "readiness": check_bible_readiness(bible_obj),
                             }
                         )
+                    if rest.endswith("/global-assets"):
+                        pid = rest[: -len("/global-assets")].strip("/")
+                        lib = GlobalAssetLibrary(backend.projects_root)
+                        return self._send({"project_id": pid, "refs": lib.list_project_refs(pid)})
                     if rest.endswith("/continuity"):
                         pid = rest[: -len("/continuity")].strip("/")
                         film = project.load_effective_film(backend.projects_root, pid)
@@ -594,6 +664,41 @@ def make_handler(backend: StudioBackend):
                             force_reconcile=bool(body.get("force_reconcile", False)),
                         )
                         return self._send(backend.serialize_job(job), 202)
+                if path == "/api/global-assets":
+                    lib = GlobalAssetLibrary(backend.projects_root)
+                    ver = lib.create_asset(
+                        asset_type=str(body.get("asset_type") or "OTHER"),
+                        name=str(body["name"]),
+                        description=str(body.get("description") or ""),
+                        metadata=body.get("metadata"),
+                        reference_images=body.get("reference_images"),
+                        file_paths=body.get("file_paths"),
+                        tags=body.get("tags"),
+                        source_project_id=body.get("source_project_id"),
+                    )
+                    return self._send({"asset": ver.to_dict()}, 201)
+                if path == "/api/global-assets/backup":
+                    lib = GlobalAssetLibrary(backend.projects_root)
+                    out = lib.export_backup(body.get("backup_path") or (backend.projects_root / ".avfs_global_assets" / "backup.zip"))
+                    return self._send({"backup_path": str(out)})
+                if path == "/api/global-assets/restore":
+                    lib = GlobalAssetLibrary(backend.projects_root)
+                    res = lib.restore_backup(body["backup_path"])
+                    return self._send(res)
+                if path.startswith("/api/global-assets/") and path.endswith("/versions"):
+                    gid = path[len("/api/global-assets/") : -len("/versions")].strip("/")
+                    lib = GlobalAssetLibrary(backend.projects_root)
+                    ver = lib.create_new_version(
+                        gid,
+                        name=body.get("name"),
+                        description=body.get("description"),
+                        metadata=body.get("metadata"),
+                        reference_images=body.get("reference_images"),
+                        file_paths=body.get("file_paths"),
+                        tags=body.get("tags"),
+                        source_project_id=body.get("source_project_id"),
+                    )
+                    return self._send({"asset": ver.to_dict()}, 201)
                 if path == "/api/projects":
                     return self._send(
                         mcp_server.create_project(
@@ -752,6 +857,7 @@ def make_handler(backend: StudioBackend):
                             (sh for sc in film_doc.get("scenes", []) for sh in sc.get("shots", []) if sh["id"] == sid),
                             {"id": sid},
                         )
+                        global_refs = GlobalAssetLibrary(backend.projects_root).list_project_refs(pid)
                         manifest = build_asset_manifest(
                             project_id=pid,
                             shot_id=sid,
@@ -760,6 +866,7 @@ def make_handler(backend: StudioBackend):
                             provider_id=prov_id,
                             model_id=prov.capabilities().get("model_id", prov_id),
                             generation_params={"duration": kf_input.duration, "adapted_mode": adapted.get("selected_input_mode")},
+                            global_refs=global_refs,
                         )
                         job = backend.job_manager.submit_job(
                             project_id=pid,
@@ -1015,6 +1122,37 @@ def make_handler(backend: StudioBackend):
                             run_async=bool(body.get("run_async", True)),
                         )
                         return self._send(backend.serialize_job(job), 202)
+                    if rest.endswith("/global-assets/publish"):
+                        pid = rest[: -len("/global-assets/publish")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        if bible_obj is None:
+                            raise ValueError("Project Bible not found.")
+                        res = publish_bible_asset_to_global(
+                            backend.projects_root,
+                            pid,
+                            bible_obj,
+                            str(body["local_asset_id"]),
+                            tags=body.get("tags"),
+                        )
+                        return self._send({"project_id": pid, **res}, 201)
+                    if rest.endswith("/global-assets/import"):
+                        pid = rest[: -len("/global-assets/import")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        if bible_obj is None:
+                            doc = mcp_server.get_film(pid)
+                            bible_obj = extract_bibles_from_script_or_film(pid, film=doc["film"])
+                        res = import_global_asset_into_bible(
+                            backend.projects_root,
+                            pid,
+                            bible_obj,
+                            str(body["global_asset_id"]),
+                            version_id=body.get("version_id"),
+                            mode=str(body.get("mode") or "REFERENCE"),
+                            project_role=body.get("project_role"),
+                        )
+                        return self._send({"project_id": pid, **res})
                     if rest.endswith("/bible/extract"):
                         pid = rest[: -len("/bible/extract")].strip("/")
                         pdir = project.resolve_project_dir(backend.projects_root, pid)

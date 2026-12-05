@@ -8,12 +8,14 @@ import type {
   ContinuityAuditResult,
   EnvironmentProfile,
   GenerationAttemptItem,
+  GlobalAssetItem,
   HealthStatus,
   JobRecord,
   KeyframePlan,
   KeyframeRecommendation,
   ProjectBible,
   ProjectDetail,
+  ProjectGlobalRef,
   ProjectSummary,
   ProductionPlan,
   PropProfile,
@@ -458,5 +460,46 @@ export class CoreApiClient {
     return this.request<ContinuityAuditResult>(
       `/api/projects/${encodeURIComponent(projectId)}/bible/audit`
     );
+  }
+
+  async listGlobalAssets(params: { q?: string; asset_type?: string; tags?: string; sort_by?: string } = {}): Promise<GlobalAssetItem[]> {
+    const sp = new URLSearchParams();
+    if (params.q) sp.set("q", params.q);
+    if (params.asset_type) sp.set("asset_type", params.asset_type);
+    if (params.tags) sp.set("tags", params.tags);
+    if (params.sort_by) sp.set("sort_by", params.sort_by);
+    const qs = sp.toString() ? `?${sp.toString()}` : "";
+    const res = await this.request<{ assets: GlobalAssetItem[] }>(`/api/global-assets${qs}`);
+    return res.assets ?? [];
+  }
+
+  getGlobalAssetDetail(globalAssetId: string): Promise<{ asset: GlobalAssetItem; versions: GlobalAssetItem[] }> {
+    return this.request<{ asset: GlobalAssetItem; versions: GlobalAssetItem[] }>(
+      `/api/global-assets/${encodeURIComponent(globalAssetId)}`
+    );
+  }
+
+  publishToGlobalLibrary(projectId: string, localAssetId: string, tags?: string[]): Promise<{ global_version: GlobalAssetItem }> {
+    return this.request<{ global_version: GlobalAssetItem }>(
+      `/api/projects/${encodeURIComponent(projectId)}/global-assets/publish`,
+      { method: "POST", body: JSON.stringify({ local_asset_id: localAssetId, tags }) }
+    );
+  }
+
+  importGlobalAsset(
+    projectId: string,
+    payload: { global_asset_id: string; version_id?: string; mode: "REFERENCE" | "FORK"; project_role?: string }
+  ): Promise<{ local_asset_id: string; bible: ProjectBible }> {
+    return this.request<{ local_asset_id: string; bible: ProjectBible }>(
+      `/api/projects/${encodeURIComponent(projectId)}/global-assets/import`,
+      { method: "POST", body: JSON.stringify(payload) }
+    );
+  }
+
+  async listProjectGlobalRefs(projectId: string): Promise<ProjectGlobalRef[]> {
+    const res = await this.request<{ refs: ProjectGlobalRef[] }>(
+      `/api/projects/${encodeURIComponent(projectId)}/global-assets`
+    );
+    return res.refs ?? [];
   }
 }

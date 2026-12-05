@@ -8,12 +8,14 @@ import type {
   ContinuityAuditResult,
   EnvironmentProfile,
   GenerationAttemptItem,
+  GlobalAssetItem,
   HealthStatus,
   JobRecord,
   KeyframePlan,
   KeyframeRecommendation,
   ProjectBible,
   ProjectDetail,
+  ProjectGlobalRef,
   ProjectSummary,
   ProductionPlan,
   PropProfile,
@@ -132,4 +134,12 @@ export interface PlatformAdapter {
     payload?: { screenplay_text?: string; allow_skip_review?: boolean }
   ): Promise<{ revision: number; audit: ContinuityAuditResult }>;
   auditBibleContinuity(projectId: string): Promise<ContinuityAuditResult>;
+  listGlobalAssets(params?: { q?: string; asset_type?: string; tags?: string; sort_by?: string }): Promise<GlobalAssetItem[]>;
+  getGlobalAssetDetail(globalAssetId: string): Promise<{ asset: GlobalAssetItem; versions: GlobalAssetItem[] }>;
+  publishToGlobalLibrary(projectId: string, localAssetId: string, tags?: string[]): Promise<{ global_version: GlobalAssetItem }>;
+  importGlobalAsset(
+    projectId: string,
+    payload: { global_asset_id: string; version_id?: string; mode: "REFERENCE" | "FORK"; project_role?: string }
+  ): Promise<{ local_asset_id: string; bible: ProjectBible }>;
+  listProjectGlobalRefs(projectId: string): Promise<ProjectGlobalRef[]>;
 }
