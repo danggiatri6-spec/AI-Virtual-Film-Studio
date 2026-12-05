@@ -33,6 +33,7 @@ class StoryBeat:
     duration_s: float = 2.0
     dialogue: str | None = None
     reaction_mode: str = "initiate"  # "initiate" | "accept" | "reject" | "evade"
+    dialogue_speaker_id: str | None = None
 
 
 @dataclass
@@ -138,6 +139,19 @@ def _choose_shot_intent(beat_idx: int, action: str, reaction_mode: str, has_dial
     return "two_shot"
 
 
+def _extract_dialogue_speaker(line: str) -> tuple[str | None, str | None]:
+    """Parse arbitrary screenplay dialogue cues, including Chinese names."""
+    match = re.match(r"^\s*([\w\u3400-\u9fff· .'-]{1,32})\s*[:：]\s*(.+?)\s*$", line)
+    if not match:
+        return None, None
+    name = match.group(1).strip().strip(".")
+    if not name or name.upper() in {"INT", "EXT", "INT/EXT", "CUT TO", "FADE IN", "FADE OUT"}:
+        return None, None
+    if len(name.split()) > 4:
+        return None, None
+    return name, match.group(2).strip()
+
+
 class RuleBasedSemanticExtractor:
     """Deterministic rule-based screenplay-to-StoryPlan extractor (offline fallback)."""
 
@@ -148,11 +162,22 @@ class RuleBasedSemanticExtractor:
 
         scene_id = "living_room_01"
         actors_found: list[str] = []
-        for name in ("Maya", "Liam", "Alex", "Elena"):
-            if re.search(rf"\b{name}\b", screenplay_text, re.IGNORECASE):
-                actors_found.append(name.lower())
+        speaker_by_line: dict[str, str] = {}
+        for raw_line in lines:
+            speaker, _dialogue_text = _extract_dialogue_speaker(raw_line)
+            if speaker:
+                actor_id = re.sub(r"\s+", "_", speaker.strip()).lower()
+                if actor_id not in actors_found:
+                    actors_found.append(actor_id)
+                speaker_by_line[raw_line] = actor_id
+
+        # Backwards-compatible fallback for older sample scripts without dialogue cues.
         if not actors_found:
-            actors_found = ["maya", "liam"]
+            for name in ("Maya", "Liam", "Alex", "Elena"):
+                if re.search(rf"\b{name}\b", screenplay_text, re.IGNORECASE):
+                    actors_found.append(name.lower())
+        if not actors_found:
+            actors_found = ["actor_1", "actor_2"]
 
         beats: list[StoryBeat] = []
         prev_cause = "scene_start"
@@ -170,15 +195,21 @@ class RuleBasedSemanticExtractor:
                 line = re.sub(r"\[shot:\s*[a-z_]+\]", "", line, flags=re.IGNORECASE).strip()
 
             dialogue: str | None = None
-            m_dlg = re.search(r'"([^"]+)"', line)
-            if m_dlg:
-                dialogue = m_dlg.group(1)
+            dialogue_speaker_id = speaker_by_line.get(line)
+            if dialogue_speaker_id:
+                _speaker, dialogue = _extract_dialogue_speaker(line)
+            else:
+                m_dlg = re.search(r'"([^"]+)"', line)
+                if m_dlg:
+                    dialogue = m_dlg.group(1)
 
-            action = _classify_action(line)
+            action = "idle" if dialogue_speaker_id else _classify_action(line)
             reaction_mode = _classify_reaction_mode(line)
             emotion = _classify_emotion(line)
-            mentioned = [aid for aid in actors_found if re.search(rf"\b{aid}\b", line, re.IGNORECASE)]
-            if not mentioned:
+            mentioned = [aid for aid in actors_found if re.search(rf"\b{re.escape(aid)}\b", line, re.IGNORECASE)]
+            if dialogue_speaker_id:
+                mentioned = [dialogue_speaker_id] + [aid for aid in actors_found if aid != dialogue_speaker_id]
+            elif not mentioned:
                 mentioned = list(actors_found)
             elif reaction_mode in ("reject", "evade", "accept") and len(actors_found) >= 2 and len(mentioned) == 1:
                 # Include the reacting partner so causal reaction event is generated
@@ -212,6 +243,7 @@ class RuleBasedSemanticExtractor:
                     duration_s=dur,
                     dialogue=dialogue,
                     reaction_mode=reaction_mode,
+                    dialogue_speaker_id=dialogue_speaker_id,
                 )
             )
             prev_cause = f"after_{action}"
@@ -271,6 +303,7 @@ def validate_llm_story_plan(raw: dict[str, Any], *, default_title: str, fps: int
                 duration_s=dur,
                 dialogue=b.get("dialogue"),
                 reaction_mode=reaction,
+                dialogue_speaker_id=b.get("dialogue_speaker_id"),
             )
         )
 
@@ -476,6 +509,9 @@ def compile_story_plan_to_film(plan: StoryPlan) -> dict[str, Any]:
                 "start": start_t,
                 "end": end_t,
                 "camera": cam,
+                "dialogue": beat.dialogue,
+                "dialogue_speaker_id": beat.dialogue_speaker_id,
+                "story_beat": beat.cause,
             }
         )
 
