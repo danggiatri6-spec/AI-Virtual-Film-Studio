@@ -5,8 +5,11 @@ import argparse
 import json
 import math
 import sys
+from pathlib import Path
 
 from .film import FilmFormatError, load_film
+from .protocol import export_actor_commands
+from .render import render_scene
 from .timeline import sample_actor
 
 
@@ -23,11 +26,52 @@ def main(argv: list[str] | None = None) -> None:
     sample.add_argument("--actor", required=True)
     sample.add_argument("--time", type=float, required=True)
 
+    render = commands.add_parser("render", help="render a deterministic greybox preview")
+    render.add_argument("film")
+    render.add_argument("--scene")
+    render.add_argument("--output", required=True, help="output directory for rendered frames")
+    render.add_argument("--backend", choices=["auto", "software", "blender"], default="auto")
+    render.add_argument("--width", type=int, default=640)
+    render.add_argument("--height", type=int, default=360)
+    render.add_argument("--fps", type=float, default=None)
+    render.add_argument("--blender-path", default=None)
+    render.add_argument("--no-hud", action="store_true")
+
+    proto = commands.add_parser("export-protocol", help="export FilmStudio Actor Protocol v0.1 commands")
+    proto.add_argument("film")
+    proto.add_argument("--scene")
+    proto.add_argument("--output", help="optional output JSON file")
+
     args = parser.parse_args(argv)
     try:
         film = load_film(args.film)
         if args.command == "validate":
             print(f"OK: {film.get('title', 'Untitled')} ({len(film['scenes'])} scene(s))")
+            return
+
+        if args.command == "render":
+            result = render_scene(
+                film,
+                args.output,
+                scene_id=args.scene,
+                backend=args.backend,
+                width=args.width,
+                height=args.height,
+                fps=args.fps,
+                blender_path=args.blender_path,
+                hud=not args.no_hud,
+            )
+            print(json.dumps(result, indent=2))
+            return
+
+        if args.command == "export-protocol":
+            cmds = export_actor_commands(film, scene_id=args.scene)
+            payload = json.dumps(cmds, indent=2)
+            if args.output:
+                Path(args.output).write_text(payload, encoding="utf-8")
+                print(f"Wrote {len(cmds)} command(s) to {args.output}")
+            else:
+                print(payload)
             return
 
         if not math.isfinite(args.time) or args.time < 0:
@@ -57,7 +101,7 @@ def main(argv: list[str] | None = None) -> None:
                     )
                     return
         raise FilmFormatError(f"Actor '{args.actor}' not found.")
-    except (FilmFormatError, ValueError) as exc:
+    except (FilmFormatError, ValueError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
 
