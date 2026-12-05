@@ -103,6 +103,52 @@ export interface CastResponse {
   confirmed: boolean;
 }
 
+export interface ActorBlocking {
+  actor_id: string;
+  position: [number, number, number];
+  rotation?: [number, number, number];
+  facing_target?: string | null;
+  gaze_target?: string | null;
+  action?: string;
+  action_target?: string | null;
+  left_hand_intent?: string | null;
+  right_hand_intent?: string | null;
+  screen_side?: "left" | "center" | "right" | null;
+  notes?: string;
+}
+
+export interface InteractionBlocking {
+  interaction_id: string;
+  initiator_id: string;
+  receiver_id: string;
+  intent: string;
+  response?: string;
+  contact_point?: string | null;
+  emotional_subtext?: string;
+}
+
+export interface CameraBlocking {
+  shot_type?: string;
+  camera_id?: string | null;
+  position?: [number, number, number] | null;
+  target?: [number, number, number] | null;
+  lens_mm?: number | null;
+  axis_id?: string | null;
+  axis_side?: "A" | "B" | "neutral" | null;
+  movement?: string;
+}
+
+export interface BlockingBeat {
+  beat_id: string;
+  start_s: number;
+  end_s: number;
+  actors: ActorBlocking[];
+  interactions?: InteractionBlocking[];
+  camera?: CameraBlocking;
+  environment_state?: Record<string, unknown>;
+  dramatic_intent?: string;
+}
+
 export interface ShotItem {
   shot_id: string;
   scene_id: string;
@@ -113,6 +159,7 @@ export interface ShotItem {
   story_beat?: string | null;
   production_mode: string;
   production_status: string;
+  blocking_beats?: BlockingBeat[];
 }
 
 export type DirectorMode = "blender" | "ai_video" | "hybrid" | "external_import" | "manual_review";
