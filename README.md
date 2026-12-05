@@ -99,6 +99,7 @@ Optional actor-execution adapters: SL, then UVW
 - [x] MVP-08: 3D Cel Studio (`LLMDirectorBackend`, causal `PerformanceEvent` layer, `Reaction Shot` + continuity validation, shot-level `--incremental` / `--shot` rendering, and 60s emotional short drama `sixty_second_drama.json`)
 - [x] MVP-09: Cel Studio Production Framework integration (`project.py` series/episode inheritance & `revision` locking, `mcp_server.py` 14+ MCP tools, `server.py` + `web/` 3D Cel Studio UI, and `easing.py` Cel easing curves)
 - [x] MVP-10: Hybrid Shot Pipeline (`shot_ir.py` `deterministic`/`generative`/`hybrid` modes, `media_registry.py`, `video_gen.py` async provider adapter, `hybrid.py` mixed timeline + Blender VSE MP4 assembly, `continuity.py` warnings, and 30s `hybrid_action_film.json`)
+- [x] MVP-11: Real 60s Hybrid Short Film Validation (`hybrid_60s_short.json` 9-shot + WAV audio tracks, heterogeneous FPS/resolution handling, clip trimming, `validate_hybrid_timeline`, `motion_direction` continuity audit, and `production_report.py`)
 
 ## Preview screenshots (`The Quiet Reunion`)
 

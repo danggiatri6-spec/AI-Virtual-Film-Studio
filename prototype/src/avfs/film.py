@@ -87,6 +87,32 @@ def _validate_scene(scene: Any, seen_scenes: set[str]) -> None:
     _validate_props(scene.get("props", []), sid)
     _validate_actors(scene.get("actors", []), sid, duration)
     _validate_shots(scene.get("shots", []), sid, duration)
+    if "audio_tracks" in scene:
+        _validate_audio_tracks(scene["audio_tracks"], sid, duration)
+
+
+def _validate_audio_tracks(tracks: Any, sid: str, duration: float) -> None:
+    if not isinstance(tracks, list):
+        raise FilmFormatError(f"Scene {sid}: audio_tracks must be an array.")
+    seen_ids: set[str] = set()
+    for tr in tracks:
+        tid = _string(tr, "id", f"audio_track in {sid}")
+        if tid in seen_ids:
+            raise FilmFormatError(f"Scene {sid}: duplicate audio_track {tid}.")
+        seen_ids.add(tid)
+        _string(tr, "media_asset", f"audio_track {tid} in {sid}")
+        start = _finite_number(tr.get("start", 0.0), f"audio_track {tid}: start")
+        end = _finite_number(tr.get("end", duration), f"audio_track {tid}: end")
+        if not (0.0 <= start < end <= duration):
+            raise FilmFormatError(f"Scene {sid}: audio_track {tid} range [{start}, {end}] must be within [0, {duration}].")
+        if "trim_start" in tr:
+            ts = _finite_number(tr["trim_start"], f"audio_track {tid}: trim_start")
+            if ts < 0:
+                raise FilmFormatError(f"audio_track {tid}: trim_start must be non-negative.")
+        if "volume" in tr:
+            vol = _finite_number(tr["volume"], f"audio_track {tid}: volume")
+            if vol < 0:
+                raise FilmFormatError(f"audio_track {tid}: volume must be non-negative.")
 
 
 def _validate_props(props: Any, sid: str) -> None:
@@ -248,7 +274,7 @@ def _validate_shot_ir_fields(shot: dict[str, Any], context: str) -> None:
     for opt_str in ("environment", "camera_description", "visual_style", "story_beat", "media_asset"):
         if opt_str in shot and shot[opt_str] is not None and not isinstance(shot[opt_str], str):
             raise FilmFormatError(f"{context}: {opt_str} must be a string.")
-    for opt_dict in ("continuity_in", "continuity_out", "generation_metadata"):
+    for opt_dict in ("continuity_in", "continuity_out", "generation_metadata", "media_trim", "transition"):
         if opt_dict in shot and shot[opt_dict] is not None and not isinstance(shot[opt_dict], dict):
             raise FilmFormatError(f"{context}: {opt_dict} must be an object.")
 
