@@ -1,56 +1,74 @@
 # AI Virtual Film Studio
 
-An AI-directed virtual production system for staging, performing, and filming scripted scenes with virtual actors (avatars).
+An AI-directed, data-driven film production system inspired by the workflow of Cel Studio.
 
-## Vision
+**Core principle:** AI authors reusable assets and structured performance data; a deterministic animation/rendering engine turns that data into film frames. The system should not need to regenerate every video frame with a generative video model.
 
-Turn a screenplay into a reproducible virtual performance:
-1. Break a script into scenes, beats, dialogue, and stage directions.
-2. Translate dramatic intent into platform-neutral actor commands.
-3. Coordinate multiple avatars on a shared timeline.
-4. Keep sets, props, actor identities, and spatial relationships consistent.
-5. Capture performances for editing and AI-assisted post-production.
+## Product direction
 
-## Initial strategy
+- Reusable library: actors, sets, props, costumes and animation clips.
+- Structured film document: scenes, shots, actors, actions, pose tracks and camera tracks.
+- Deterministic timeline evaluation and rendering.
+- Backend-neutral actor and renderer interfaces.
+- Second Life (SL) is an optional early execution backend; UVW can be added later through an adapter.
 
-- **First runtime:** Second Life, controlled locally through LibreMetaverse.
-- **Future runtime:** UVW through a separate adapter implementing the same actor protocol.
-- **Initial scope:** one actor, one fixed set, a small deterministic action set, and a local HTTP API.
-- **Architecture rule:** the Director and production timeline do not depend on Second Life- or UVW-specific APIs.
+Cel Studio is a workflow reference, not a runtime dependency. This repository will implement a 3D-oriented system rather than copying its 2D renderer.
 
-## Repository layout
+## MVP-01: Film data core
+
+1. Define a versioned JSON film format.
+2. Validate scenes, actors, props, shots and time-based keyframes.
+3. Sample actor transforms at arbitrary timestamps.
+4. Include a small living-room scene with two actors.
+5. Establish tests before adding a renderer.
+
+## Planned milestones
+
+- [x] Existing platform-neutral actor protocol foundation
+- [ ] MVP-01: structured film document and deterministic timeline core
+- [ ] MVP-02: reusable asset library and action clip registry
+- [ ] MVP-03: Blender preview renderer
+- [ ] MVP-04: pose tracks, contact targets and camera tracks
+- [ ] MVP-05: screenplay-to-performance plan using AI
+- [ ] MVP-06: optional SL adapter
+- [ ] MVP-07: UVW adapter when its interface is available
+
+## Architecture
 
 ```text
-docs/                         Architecture and production specifications
-src/
-  FilmStudio.Contracts/       Platform-neutral commands, events, actor state
-  FilmStudio.Core/             Orchestration and runtime abstractions
-  FilmStudio.Api/              Local HTTP control surface
-  FilmStudio.Adapters.SecondLife/  Second Life integration (LibreMetaverse)
-  FilmStudio.Adapters.UVW/         Future UVW integration
-tests/
-  FilmStudio.Contracts.Tests/
-examples/
+Screenplay / AI Director
+        |
+        v
+Film Document (JSON)
+        |
+        +---- Asset Library
+        |
+        v
+Timeline + Animation Engine
+        |
+        v
+Renderer Adapter (first: Blender)
+        |
+        v
+Frames / MP4
+
+Optional actor-execution adapters: SL, then UVW
 ```
 
-## Development milestones
+## Development principles
 
-- [x] Project charter and architecture
-- [x] Platform-neutral actor protocol v0.1
-- [ ] MVP-01: one Second Life bot controlled through the local API
-- [ ] MVP-02: fixed set and spatial anchors
-- [ ] MVP-03: synchronized multi-actor timeline
-- [ ] MVP-04: AI Director screenplay-to-performance plan
-- [ ] MVP-05: camera cues, capture, and post-production handoff
+- **Deterministic:** same film data, asset versions, renderer version and settings should reproduce the same frames.
+- **Editable:** modify one actor, prop, action or camera track independently.
+- **Spatially explicit:** furniture, actor positions, facing directions and contact points are represented as data.
+- **Progressive fidelity:** start with blocking and simple animation; add detailed rigs and rendering later.
+- **Backend-neutral:** film data must not depend on SL- or UVW-specific APIs.
 
-## Requirements
+## Local development
 
-- .NET 8 SDK
-- Windows for the initial local Second Life runtime
-- A dedicated Second Life bot account
-
-Credentials must be supplied through environment variables or local secret storage. Never commit passwords, tokens, cookies, or session data.
+The first prototype targets Windows and Python 3.11+. See the project docs for setup instructions.
 
 ## Status
 
-This repository begins with the architecture and protocol foundation. Platform-specific LibreMetaverse calls will be implemented against the selected library version and verified before being described as working.
+Early prototype. The first deliverable is a validated film format and deterministic timeline sampler. No production renderer is claimed yet.
+
+Never commit passwords, API tokens, cookies or session data.
