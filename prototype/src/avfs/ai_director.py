@@ -8,6 +8,7 @@ from typing import Any
 from .actions import ACTION_LIBRARY
 from .render.blender import find_blender
 from .shot_ir import ShotIR
+from .video_gen import PROVIDER_CAPABILITY_KEYS
 
 PRODUCTION_MODES: tuple[str, ...] = (
     "blender",
@@ -28,9 +29,32 @@ class CapabilityProfile:
     facial_rig_supported: bool = False
     ai_video_provider_available: bool = True
     ai_video_provider_is_mock: bool = True
+    provider_capabilities: dict[str, str] = field(
+        default_factory=lambda: {k: "unknown" for k in PROVIDER_CAPABILITY_KEYS}
+    )
 
     @classmethod
-    def detect(cls, *, ai_video_available: bool = True, ai_video_is_mock: bool = True) -> CapabilityProfile:
+    def detect(
+        cls,
+        *,
+        ai_video_available: bool = True,
+        ai_video_is_mock: bool = True,
+        provider_capabilities: dict[str, str] | None = None,
+    ) -> CapabilityProfile:
+        default_caps = {
+            "image_reference": "supported",
+            "multiple_references": "unsupported",
+            "character_reference": "unknown",
+            "first_frame": "supported",
+            "last_frame": "unsupported",
+            "video_reference": "unsupported",
+            "negative_prompt": "unsupported",
+            "seed": "supported",
+            "duration_control": "supported",
+            "resolution_control": "supported",
+            "aspect_ratio": "supported",
+            "reference_strength": "unknown",
+        }
         return cls(
             blender_available=find_blender() is not None,
             software_fallback_available=True,
@@ -38,6 +62,7 @@ class CapabilityProfile:
             facial_rig_supported=False,
             ai_video_provider_available=ai_video_available,
             ai_video_provider_is_mock=ai_video_is_mock,
+            provider_capabilities=dict(provider_capabilities or default_caps),
         )
 
     def available_set(self) -> set[str]:
@@ -50,6 +75,9 @@ class CapabilityProfile:
             caps.add("facial_lip_sync")
         if self.ai_video_provider_available:
             caps.add("ai_video_generation")
+            for k, state in self.provider_capabilities.items():
+                if state == "supported":
+                    caps.add(f"provider_cap:{k}")
         return caps
 
 
@@ -119,6 +147,17 @@ def _detect_required_capabilities(shot: dict[str, Any], shot_ir: ShotIR) -> tupl
         for tok in text.split():
             if tok.startswith("unknown_capability:"):
                 reqs.append(tok)
+
+    if len(shot_ir.input_references) > 1:
+        reqs.append("provider_cap:multiple_references")
+    elif len(shot_ir.input_references) == 1:
+        reqs.append("provider_cap:character_reference")
+    if shot.get("last_frame"):
+        reqs.append("provider_cap:last_frame")
+    if shot.get("negative_prompt"):
+        reqs.append("provider_cap:negative_prompt")
+    if shot.get("video_reference"):
+        reqs.append("provider_cap:video_reference")
 
     if shot_ir.media_asset:
         reqs.append("external_import")

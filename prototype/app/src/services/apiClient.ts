@@ -3,11 +3,13 @@ import type {
   CastCharacter,
   CastResponse,
   CastScene,
+  GenerationAttemptItem,
   HealthStatus,
   JobRecord,
   ProjectDetail,
   ProjectSummary,
   ProductionPlan,
+  ProviderSummary,
   RuntimeStatus,
   ScriptAnalysis,
   ScriptDocument,
@@ -252,6 +254,18 @@ export class CoreApiClient {
       `/api/projects/${encodeURIComponent(projectId)}/director/execute`,
       { method: "POST", body: JSON.stringify({ backend: "auto", mode: "final" }) }
     );
+  }
+
+  async listProviders(): Promise<ProviderSummary[]> {
+    const res = await this.request<{ providers: ProviderSummary[] }>("/api/providers");
+    return res.providers ?? [];
+  }
+
+  async listGenerationAttempts(projectId: string): Promise<GenerationAttemptItem[]> {
+    const res = await this.request<{ attempts: GenerationAttemptItem[] }>(
+      `/api/projects/${encodeURIComponent(projectId)}/generation-attempts`
+    );
+    return res.attempts ?? [];
   }
 
   importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>> {

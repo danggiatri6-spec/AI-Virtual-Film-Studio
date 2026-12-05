@@ -30,7 +30,7 @@ from .jobs import Job, JobError, JobManager
 from .media_registry import MediaAssetRegistry, MediaRegistryError
 from .planner import StoryBeat, StoryPlan, compile_story_plan_to_film
 from .render.blender import find_blender
-from .video_gen import MockVideoGenerationProvider
+from .video_gen import MockVideoGenerationProvider, RunwayVideoGenerationProvider, get_video_provider
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 APP_DIST_DIR = Path(__file__).resolve().parents[2] / "app" / "dist"
@@ -193,6 +193,31 @@ def make_handler(backend: StudioBackend):
                             },
                         }
                     )
+                if path == "/api/providers":
+                    rw = RunwayVideoGenerationProvider(backend.projects_root / ".gen_work")
+                    mk = backend.video_provider
+                    return self._send(
+                        {
+                            "providers": [
+                                {
+                                    "provider_id": "mock",
+                                    "label": "内置离线模拟",
+                                    "model_id": mk.model_name,
+                                    "configured": True,
+                                    "is_mock": True,
+                                    "capabilities": mk.capabilities(),
+                                },
+                                {
+                                    "provider_id": "runway",
+                                    "label": "Runway Gen-4 Turbo",
+                                    "model_id": rw.model_name,
+                                    "configured": rw.is_configured(),
+                                    "is_mock": False,
+                                    "capabilities": rw.capabilities(),
+                                },
+                            ]
+                        }
+                    )
                 if path == "/api/assets":
                     qs = parse_qs(parsed.query)
                     reg = project.get_project_asset_registry(backend.projects_root)
@@ -351,6 +376,11 @@ def make_handler(backend: StudioBackend):
                         pid = rest[: -len("/director/plan")].strip("/")
                         return self._send(
                             {"project_id": pid, "plan": project.get_production_plan(backend.projects_root, pid)}
+                        )
+                    if rest.endswith("/generation-attempts"):
+                        pid = rest[: -len("/generation-attempts")].strip("/")
+                        return self._send(
+                            {"project_id": pid, "attempts": project.get_generation_attempts(backend.projects_root, pid)}
                         )
                     if rest.endswith("/continuity"):
                         pid = rest[: -len("/continuity")].strip("/")
@@ -641,9 +671,12 @@ def make_handler(backend: StudioBackend):
                     if rest.endswith("/director/plan"):
                         pid = rest[: -len("/director/plan")].strip("/")
                         doc = mcp_server.get_film(pid)
+                        prov_id = body.get("provider_id")
+                        prov = get_video_provider(prov_id, backend.projects_root / ".gen_work")
                         caps = CapabilityProfile.detect(
                             ai_video_available=bool(body.get("ai_video_available", True)),
-                            ai_video_is_mock=True,
+                            ai_video_is_mock=(prov.provider_name == "mock-video-provider"),
+                            provider_capabilities=prov.capabilities(),
                         )
                         plan = plan_production(
                             pid,
@@ -654,6 +687,26 @@ def make_handler(backend: StudioBackend):
                         )
                         saved = project.save_production_plan(backend.projects_root, pid, production_plan_to_dict(plan))
                         return self._send({"project_id": pid, "plan": saved})
+                    if rest.endswith("/resume") and "/generation-attempts/" in rest:
+                        pid, tail = rest.split("/generation-attempts/", 1)
+                        pid = pid.strip("/")
+                        att_id = tail[: -len("/resume")].strip("/")
+                        attempts = project.get_generation_attempts(backend.projects_root, pid)
+                        target = next((a for a in attempts if a.get("attempt_id") == att_id), None)
+                        if not target or not target.get("provider_task_id"):
+                            raise ValueError(f"GenerationAttempt '{att_id}' not found or missing provider_task_id.")
+                        job = backend.job_manager.submit_job(
+                            project_id=pid,
+                            job_type="ai_video_generation",
+                            input_parameters={
+                                "shot_id": target.get("shot_id"),
+                                "provider_id": target.get("provider_id"),
+                                "duration": target.get("duration") or 5.0,
+                                "resume_provider_task_id": target["provider_task_id"],
+                            },
+                            run_async=bool(body.get("run_async", True)),
+                        )
+                        return self._send(backend.serialize_job(job), 202)
                     if rest.endswith("/director/execute"):
                         pid = rest[: -len("/director/execute")].strip("/")
                         plan_doc = project.get_production_plan(backend.projects_root, pid)

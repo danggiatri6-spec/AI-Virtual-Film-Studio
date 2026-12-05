@@ -37,6 +37,19 @@ export function ShotsAndFilmPage() {
     refetchInterval: 1500,
   });
 
+  const castQuery = useQuery({
+    queryKey: ["cast", mode, selectedProjectId],
+    queryFn: () => adapter.getCast(selectedProjectId!),
+    enabled: Boolean(selectedProjectId),
+  });
+
+  const attemptsQuery = useQuery({
+    queryKey: ["generation-attempts", mode, selectedProjectId],
+    queryFn: () => adapter.listGenerationAttempts(selectedProjectId!),
+    enabled: Boolean(selectedProjectId),
+    refetchInterval: 2500,
+  });
+
   const generateShotsMutation = useMutation({
     mutationFn: () => adapter.generateShots(selectedProjectId!),
     onSuccess: () => {
@@ -289,6 +302,39 @@ export function ShotsAndFilmPage() {
               />
             ))}
           </div>
+
+          <h3 style={{ marginTop: 18 }}>角色参考信息</h3>
+          {(castQuery.data?.characters ?? []).length === 0 ? (
+            <p className="avfs-muted">暂无角色参考绑定。</p>
+          ) : (
+            <ul className="avfs-kv-list">
+              {(castQuery.data?.characters ?? []).map((c) => (
+                <li key={c.id}>
+                  {c.name}：{c.description || "未填写描述"}（参考资产 {c.reference_asset_ids.length} 项）
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <h3 style={{ marginTop: 18 }}>生成历史</h3>
+          {(attemptsQuery.data ?? []).length === 0 ? (
+            <p className="avfs-muted">暂无 AI 视频生成记录。</p>
+          ) : (
+            <div className="avfs-job-list">
+              {(attemptsQuery.data ?? []).slice(0, 6).map((att) => (
+                <div key={att.attempt_id} className="avfs-job-card">
+                  <div className="avfs-job-head">
+                    <strong>{att.shot_id || "镜头生成"}</strong>
+                    <span className="avfs-badge">{att.status === "succeeded" ? "成功" : "失败"}</span>
+                  </div>
+                  <div className="avfs-item-sub">
+                    时长：{att.duration ?? "-"}s · 产物：{att.output_asset_ids.join(", ") || "无"}
+                    {att.failure_reason ? ` · 失败原因：${att.failure_reason}` : ""}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       </div>
     </div>

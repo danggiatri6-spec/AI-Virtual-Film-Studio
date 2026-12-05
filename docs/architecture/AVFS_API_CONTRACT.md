@@ -34,6 +34,9 @@ All Local Portable and Cloud Web clients communicate with AVFS Python Core throu
 | `GET` | `/api/projects/<pid>/director/plan` | Read persisted `ProductionPlan` |
 | `PATCH` | `/api/projects/<pid>/director/plan/shots/<sid>` | Override or confirm a shot's `ShotProductionDecision` |
 | `POST` | `/api/projects/<pid>/director/execute` | Execute `ProductionPlan` via `JobManager` (`film_assembly`) and register MP4 output |
+| `GET` | `/api/providers` | List configured video providers and 12-item capability matrix (no secrets exposed) |
+| `GET` | `/api/projects/<pid>/generation-attempts` | List `GenerationAttempt` history (cost, inputs, outputs, failures, retries) |
+| `POST` | `/api/projects/<pid>/generation-attempts/<aid>/resume` | Resume polling an external `provider_task_id` after restart |
 | `POST` | `/api/projects/<pid>/preview` | Submit `blender_render` preview job |
 | `POST` | `/api/projects/<pid>/final` | Submit `blender_render` final MP4 job |
 | `POST` | `/api/projects/<pid>/generate` | Submit `ai_video_generation` job |

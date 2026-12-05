@@ -182,6 +182,32 @@ export interface AssetItem {
   source?: string;
 }
 
+export interface ProviderSummary {
+  provider_id: string;
+  label: string;
+  model_id: string;
+  configured: boolean;
+  is_mock: boolean;
+  capabilities: Record<string, "supported" | "unsupported" | "unknown">;
+}
+
+export interface GenerationAttemptItem {
+  attempt_id: string;
+  shot_id: string | null;
+  provider_id: string;
+  model_id: string;
+  estimated_cost: number | null;
+  actual_cost: number | null;
+  duration: number | null;
+  resolution: number[] | null;
+  input_asset_ids: string[];
+  output_asset_ids: string[];
+  failure_reason: string | null;
+  retry_count: number;
+  status: string;
+  created_at: string;
+}
+
 export interface DesktopBridge {
   getConnectionInfo: () => Promise<{ baseUrl: string; authToken: string | null; mode: "local" }>;
   restartCore: () => Promise<{ baseUrl: string; authToken: string | null }>;

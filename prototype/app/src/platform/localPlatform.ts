@@ -4,11 +4,13 @@ import type {
   CastCharacter,
   CastResponse,
   CastScene,
+  GenerationAttemptItem,
   HealthStatus,
   JobRecord,
   ProjectDetail,
   ProjectSummary,
   ProductionPlan,
+  ProviderSummary,
   RuntimeStatus,
   ScriptAnalysis,
   ScriptDocument,
@@ -147,6 +149,14 @@ export class LocalPlatform implements PlatformAdapter {
 
   executeProductionPlan(projectId: string): Promise<JobRecord> {
     return this.client.executeProductionPlan(projectId);
+  }
+
+  listProviders(): Promise<ProviderSummary[]> {
+    return this.client.listProviders();
+  }
+
+  listGenerationAttempts(projectId: string): Promise<GenerationAttemptItem[]> {
+    return this.client.listGenerationAttempts(projectId);
   }
 
   importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>> {

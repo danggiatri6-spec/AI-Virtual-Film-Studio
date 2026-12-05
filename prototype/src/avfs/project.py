@@ -502,3 +502,32 @@ def save_production_plan(projects_root: str | Path, project_id: str, plan_doc: d
     meta["updated_at"] = doc["updated_at"]
     _write_meta(pdir, meta)
     return doc
+
+
+def get_generation_attempts(projects_root: str | Path, project_id: str) -> list[dict[str, Any]]:
+    pdir = resolve_project_dir(projects_root, project_id)
+    if not pdir.is_dir():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    gfile = pdir / "generation_attempts.json"
+    if not gfile.is_file():
+        return []
+    return json.loads(gfile.read_text(encoding="utf-8"))
+
+
+def record_generation_attempt(
+    projects_root: str | Path,
+    project_id: str,
+    attempt: dict[str, Any],
+) -> dict[str, Any]:
+    pdir = resolve_project_dir(projects_root, project_id)
+    if not pdir.is_dir():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    attempts = get_generation_attempts(projects_root, project_id)
+    item = copy.deepcopy(attempt)
+    item.setdefault("created_at", _utc_now())
+    attempts.append(item)
+    (pdir / "generation_attempts.json").write_text(
+        json.dumps(attempts, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return item

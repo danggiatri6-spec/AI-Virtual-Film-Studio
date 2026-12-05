@@ -14,7 +14,7 @@ from .planner import LLMDirectorBackend
 from .render import render_scene
 from .render.blender import render_with_blender
 from .scene_registry import get_scene_definition
-from .video_gen import MockVideoGenerationProvider, VideoGenerationProvider
+from .video_gen import MockVideoGenerationProvider, VideoGenerationProvider, get_video_provider
 
 
 def register_default_executors(
@@ -102,40 +102,102 @@ def register_default_executors(
     def exec_ai_video(job: Job, report_progress: ProgressCallback, is_cancelled: CancelCheck) -> dict[str, Any]:
         params = job.input_parameters
         prompt = params.get("prompt")
-        if not prompt:
+        resume_tid = params.get("resume_provider_task_id")
+        if not prompt and not resume_tid:
             raise ValueError("ai_video_generation requires 'prompt' in input_parameters.")
         duration = float(params.get("duration", 4.0))
         ref_assets = list(params.get("reference_assets", []))
         gen_params = dict(params.get("parameters", {}))
+        active_provider = (
+            provider
+            if (video_provider is not None and not params.get("provider_id"))
+            else get_video_provider(params.get("provider_id"), root / ".gen_work")
+        )
+        shot_id = params.get("shot_id")
+        prior_attempts = [
+            a for a in project.get_generation_attempts(root, job.project_id) if a.get("shot_id") == shot_id
+        ]
+        retry_count = len(prior_attempts)
 
         report_progress(0.2)
-        tid = provider.generate_video(prompt, reference_assets=ref_assets, duration=duration, parameters=gen_params)
+        if resume_tid:
+            tid = str(resume_tid)
+        else:
+            tid = active_provider.generate_video(
+                str(prompt),
+                reference_assets=ref_assets,
+                duration=duration,
+                parameters=gen_params,
+            )
         if is_cancelled():
-            provider.cancel_generation(tid)
+            active_provider.cancel_generation(tid)
             return {"output_assets": []}
 
         report_progress(0.6)
-        status = provider.get_generation_status(tid)
-        if status.get("status") == "failed":
-            raise RuntimeError(f"Provider task {tid} failed.")
+        try:
+            mreg = MediaAssetRegistry(root)
+            asset = active_provider.retrieve_video(tid, mreg, asset_id=params.get("output_asset_id"))
+            status = active_provider.get_generation_status(tid)
+        except Exception as exc:
+            project.record_generation_attempt(
+                root,
+                job.project_id,
+                {
+                    "attempt_id": f"gen-{job.job_id}-{retry_count + 1}",
+                    "shot_id": shot_id,
+                    "provider_id": active_provider.provider_name,
+                    "model_id": active_provider.model_name,
+                    "provider_task_id": tid,
+                    "estimated_cost": (params.get("cost_metadata") or {}).get("estimated_usd"),
+                    "actual_cost": None,
+                    "duration": duration,
+                    "resolution": gen_params.get("resolution", [1280, 720]),
+                    "input_asset_ids": ref_assets,
+                    "output_asset_ids": [],
+                    "failure_reason": str(exc),
+                    "retry_count": retry_count,
+                    "status": "failed",
+                },
+            )
+            raise
 
-        mreg = MediaAssetRegistry(root)
-        asset = provider.retrieve_video(tid, mreg, asset_id=params.get("output_asset_id"))
         report_progress(0.95)
         cost_meta = params.get("cost_metadata") if isinstance(params.get("cost_metadata"), dict) else {}
+        actual_cost = status.get("actual_cost")
+        attempt_rec = project.record_generation_attempt(
+            root,
+            job.project_id,
+            {
+                "attempt_id": f"gen-{job.job_id}-{retry_count + 1}",
+                "shot_id": shot_id,
+                "provider_id": status.get("provider", active_provider.provider_name),
+                "model_id": status.get("model", active_provider.model_name),
+                "provider_task_id": tid,
+                "estimated_cost": cost_meta.get("estimated_usd"),
+                "actual_cost": actual_cost,
+                "duration": duration,
+                "resolution": asset.resolution or gen_params.get("resolution", [1280, 720]),
+                "input_asset_ids": ref_assets,
+                "output_asset_ids": [asset.asset_id],
+                "failure_reason": None,
+                "retry_count": retry_count,
+                "status": "succeeded",
+            },
+        )
         return {
             "output_assets": [asset.asset_id],
             "provider": status.get("provider"),
             "model": status.get("model"),
             "duration": duration,
             "task_id": tid,
+            "generation_attempt": attempt_rec,
             "executor_metadata": {
                 "provider": status.get("provider"),
                 "model": status.get("model"),
                 "duration": duration,
                 "provider_task_id": tid,
                 "estimated_cost": cost_meta.get("estimated_usd"),
-                "actual_cost": cost_meta.get("actual_usd"),
+                "actual_cost": actual_cost,
             },
         }
 

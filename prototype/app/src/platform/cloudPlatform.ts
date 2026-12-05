@@ -4,11 +4,13 @@ import type {
   CastCharacter,
   CastResponse,
   CastScene,
+  GenerationAttemptItem,
   HealthStatus,
   JobRecord,
   ProjectDetail,
   ProjectSummary,
   ProductionPlan,
+  ProviderSummary,
   RuntimeStatus,
   ScriptAnalysis,
   ScriptDocument,
@@ -263,6 +265,26 @@ export class CloudPlatform implements PlatformAdapter {
   async executeProductionPlan(projectId: string): Promise<JobRecord> {
     if (this.client) return this.client.executeProductionPlan(projectId);
     return this.submitFinalRender(projectId);
+  }
+
+  async listProviders(): Promise<ProviderSummary[]> {
+    if (this.client) return this.client.listProviders();
+    return [
+      {
+        provider_id: "mock",
+        label: "云端模拟生成器",
+        model_id: "mock-gen-v1",
+        configured: true,
+        is_mock: true,
+        capabilities: { image_reference: "supported", character_reference: "unknown" },
+      },
+    ];
+  }
+
+  async listGenerationAttempts(projectId: string): Promise<GenerationAttemptItem[]> {
+    if (this.client) return this.client.listGenerationAttempts(projectId);
+    void projectId;
+    return [];
   }
 
   async importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>> {

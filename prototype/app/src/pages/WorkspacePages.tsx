@@ -7,7 +7,12 @@ export function SettingsPage() {
     queryKey: ["runtime", mode],
     queryFn: () => adapter.getRuntimeStatus(),
   });
+  const providersQuery = useQuery({
+    queryKey: ["providers", mode],
+    queryFn: () => adapter.listProviders(),
+  });
   const rt = runtimeQuery.data;
+  const providers = providersQuery.data ?? [];
 
   return (
     <div className="avfs-page">
@@ -47,6 +52,18 @@ export function SettingsPage() {
             </ul>
           ) : (
             <p className="avfs-muted">正在读取运行时状态...</p>
+          )}
+          {providers.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <strong>视频生成引擎状态</strong>
+              <ul className="avfs-kv-list">
+                {providers.map((p) => (
+                  <li key={p.provider_id}>
+                    {p.label} ({p.model_id}) — {p.configured ? "已就绪" : "未配置密钥"}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </details>
       </div>

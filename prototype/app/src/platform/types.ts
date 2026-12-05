@@ -3,11 +3,13 @@ import type {
   CastCharacter,
   CastResponse,
   CastScene,
+  GenerationAttemptItem,
   HealthStatus,
   JobRecord,
   ProjectDetail,
   ProjectSummary,
   ProductionPlan,
+  ProviderSummary,
   RuntimeEnvironment,
   RuntimeStatus,
   ScriptAnalysis,
@@ -60,6 +62,8 @@ export interface PlatformAdapter {
     payload: { user_override?: string | null; confirmed?: boolean }
   ): Promise<{ decision: ShotProductionDecision; plan: ProductionPlan }>;
   executeProductionPlan(projectId: string): Promise<JobRecord>;
+  listProviders(): Promise<ProviderSummary[]>;
+  listGenerationAttempts(projectId: string): Promise<GenerationAttemptItem[]>;
   importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>>;
   listAssets(assetType?: string): Promise<AssetItem[]>;
   listJobs(projectId?: string): Promise<JobRecord[]>;
