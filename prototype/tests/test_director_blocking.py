@@ -94,3 +94,37 @@ def test_assert_valid_raises_with_actionable_errors():
     beat.interactions[0].receiver_id = "ghost"
     with pytest.raises(ValueError, match="unknown receiver"):
         assert_valid_blocking_beat(beat, known_targets={"ring"})
+
+
+def test_shot_ir_accepts_blocking_beats_and_remains_backward_compatible():
+    from avfs.shot_ir import ShotIR
+
+    legacy = ShotIR.from_shot(
+        "living_room",
+        {"id": "shot_legacy", "start": 0.0, "end": 1.5, "characters": ["maya"]},
+    )
+    assert legacy.blocking_beats == []
+
+    beat = _two_person_beat()
+    shot = ShotIR.from_shot(
+        "living_room",
+        {
+            "id": "shot_blocked",
+            "start": 0.0,
+            "end": 2.0,
+            "characters": ["maya", "liam"],
+            "blocking_beats": [beat.to_dict()],
+        },
+    )
+    assert len(shot.blocking_beats) == 1
+    assert shot.blocking_beats[0].actors[1].facing_target == "maya"
+
+
+def test_shot_ir_rejects_non_list_blocking_payload():
+    from avfs.shot_ir import ShotIR
+
+    with pytest.raises(ValueError, match="blocking_beats must be a list"):
+        ShotIR.from_shot(
+            "living_room",
+            {"id": "shot_bad", "start": 0.0, "end": 1.0, "blocking_beats": {}},
+        )
