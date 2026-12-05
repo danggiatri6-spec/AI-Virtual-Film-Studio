@@ -156,7 +156,7 @@ import json
 import math
 import bpy
 import bmesh
-from mathutils import Euler, Vector
+from mathutils import Euler, Quaternion, Vector
 
 DATA = json.loads({json.dumps(json.dumps(payload))})
 
@@ -164,8 +164,15 @@ def to_blender_pos(pos):
     return (pos[0], -pos[2], pos[1])
 
 def to_blender_rot_euler(rot_deg):
-    rx, ry, rz = (math.radians(a) for a in rot_deg)
-    return Euler((rx, -rz, ry), "XYZ")
+    rx, ry, rz = (math.radians(a) * 0.5 for a in rot_deg)
+    cx, sx = math.cos(rx), math.sin(rx)
+    cy, sy = math.cos(ry), math.sin(ry)
+    cz, sz = math.cos(rz), math.sin(rz)
+    w = cx * cy * cz + sx * sy * sz
+    x = sx * cy * cz - cx * sy * sz
+    y = cx * sy * cz + sx * cy * sz
+    z = cx * cy * sz - sx * sy * cz
+    return Quaternion((w, x, -z, y)).to_euler("XYZ")
 
 DOWNWARD_BONES = {{
     "upper_arm_l", "forearm_l", "hand_l",

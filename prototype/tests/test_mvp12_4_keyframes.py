@@ -35,7 +35,7 @@ def _rainy_reunion_6s_film() -> dict:
                 "duration": 6.0,
                 "set": {"asset": "sets.modern_living_room", "units": "meters", "origin": "room_center"},
                 "props": [
-                    {"id": "sofa", "asset": "props.sofa", "position": [0.0, 0.0, 0.5]},
+                    {"id": "sofa", "asset": "props.sofa_gray", "position": [0.0, 0.0, 0.9], "rotation": [0.0, 180.0, 0.0]},
                 ],
                 "actors": [
                     {
@@ -43,15 +43,15 @@ def _rainy_reunion_6s_film() -> dict:
                         "asset": "actors.maya",
                         "display_name": "Maya",
                         "action_tracks": [
-                            {"clip": "sit", "start": 0.0, "end": 1.8, "blend_in": 0.2, "blend_out": 0.2, "loop": False},
-                            {"clip": "stand_up", "start": 1.8, "end": 3.5, "blend_in": 0.2, "blend_out": 0.2, "loop": False},
-                            {"clip": "turn", "start": 3.5, "end": 5.0, "blend_in": 0.2, "blend_out": 0.2, "loop": False},
-                            {"clip": "look_at", "start": 5.0, "end": 6.0, "blend_in": 0.2, "blend_out": 0.2, "loop": False},
+                            {"clip": "stand_up", "start": 0.0, "end": 3.0, "blend_in": 0.0, "blend_out": 0.2, "loop": False},
+                            {"clip": "turn", "start": 3.0, "end": 4.8, "blend_in": 0.2, "blend_out": 0.2, "loop": False},
+                            {"clip": "look_at", "start": 4.8, "end": 6.0, "blend_in": 0.2, "blend_out": 0.0, "loop": False},
                         ],
                         "keyframes": [
                             {"time": 0.0, "action": "sit", "transform": {"position": [-0.5, 0.0, 0.35], "rotation": [0, 180, 0]}},
-                            {"time": 3.0, "action": "stand_up", "transform": {"position": [-0.5, 0.0, 0.55], "rotation": [0, 140, 0]}},
-                            {"time": 6.0, "action": "look_at", "transform": {"position": [-0.3, 0.0, 0.8], "rotation": [0, 90, 0]}, "gaze": {"target": "liam", "weight": 0.95}},
+                            {"time": 1.2, "action": "sit", "transform": {"position": [-0.5, 0.0, 0.35], "rotation": [0, 180, 0]}},
+                            {"time": 3.2, "action": "stand_up", "transform": {"position": [-0.5, 0.0, 0.1], "rotation": [0, 150, 0]}},
+                            {"time": 6.0, "action": "look_at", "transform": {"position": [-0.4, 0.0, 0.1], "rotation": [0, 90, 0]}, "gaze": {"target": "liam", "weight": 0.95}},
                         ],
                     },
                     {
@@ -59,12 +59,13 @@ def _rainy_reunion_6s_film() -> dict:
                         "asset": "actors.liam",
                         "display_name": "Liam",
                         "action_tracks": [
-                            {"clip": "walk", "start": 0.0, "end": 5.0, "blend_in": 0.2, "blend_out": 0.2, "loop": True},
-                            {"clip": "idle", "start": 5.0, "end": 6.0, "blend_in": 0.2, "blend_out": 0.2, "loop": True},
+                            {"clip": "walk", "start": 0.0, "end": 4.8, "blend_in": 0.2, "blend_out": 0.2, "loop": True},
+                            {"clip": "idle", "start": 4.8, "end": 6.0, "blend_in": 0.2, "blend_out": 0.2, "loop": True},
                         ],
                         "keyframes": [
-                            {"time": 0.0, "action": "walk", "transform": {"position": [1.8, 0.0, -1.2], "rotation": [0, -90, 0]}},
-                            {"time": 6.0, "action": "idle", "transform": {"position": [0.7, 0.0, 0.4], "rotation": [0, -90, 0]}},
+                            {"time": 0.0, "action": "walk", "transform": {"position": [2.2, 0.0, 1.2], "rotation": [0, -90, 0]}},
+                            {"time": 4.8, "action": "walk", "transform": {"position": [0.8, 0.0, 0.2], "rotation": [0, -90, 0]}},
+                            {"time": 6.0, "action": "idle", "transform": {"position": [0.8, 0.0, 0.2], "rotation": [0, -90, 0]}, "gaze": {"target": "maya", "weight": 0.95}},
                         ],
                     },
                 ],
