@@ -1,0 +1,35 @@
+{
+  "format": "avfs-film",
+  "version": 1,
+  "title": "A Quiet Evening",
+  "fps": 30,
+  "scenes": [{
+    "id": "living-room",
+    "duration": 10.0,
+    "set": {"asset": "sets.modern_living_room", "units": "meters", "origin": "room_center"},
+    "props": [
+      {"id": "sofa", "asset": "props.sofa_gray", "transform": {"position": [0, 0, 0], "rotation": [0, 0, 0]}},
+      {"id": "coffee-table", "asset": "props.coffee_table_wood", "transform": {"position": [0, 0, -1], "rotation": [0, 0, 0]}},
+      {"id": "door", "asset": "props.door_white", "transform": {"position": [2.5, 0, 1.8], "rotation": [0, 90, 0]}}
+    ],
+    "actors": [
+      {"id": "maya", "asset": "actors.female_base", "display_name": "Maya", "keyframes": [
+        {"time": 0, "action": "stand", "emotion": "thoughtful", "transform": {"position": [-0.8, 0, 0.2], "rotation": [0, 0, 0]}},
+        {"time": 2, "action": "step_forward", "emotion": "soft_smile", "transform": {"position": [-0.45, 0, 0.2], "rotation": [0, 0, 0]}},
+        {"time": 5, "action": "embrace", "emotion": "warm", "transform": {"position": [-0.1, 0, 0.2], "rotation": [0, 0, 0]}},
+        {"time": 10, "action": "hold_embrace", "emotion": "peaceful", "transform": {"position": [-0.1, 0, 0.2], "rotation": [0, 0, 0]}}
+      ]},
+      {"id": "liam", "asset": "actors.male_base", "display_name": "Liam", "keyframes": [
+        {"time": 0, "action": "stand", "emotion": "nervous", "transform": {"position": [0.8, 0, 0.2], "rotation": [0, 180, 0]}},
+        {"time": 2, "action": "step_forward", "emotion": "hopeful", "transform": {"position": [0.45, 0, 0.2], "rotation": [0, 180, 0]}},
+        {"time": 5, "action": "embrace", "emotion": "warm", "transform": {"position": [0.1, 0, 0.2], "rotation": [0, 180, 0]}},
+        {"time": 10, "action": "hold_embrace", "emotion": "peaceful", "transform": {"position": [0.1, 0, 0.2], "rotation": [0, 180, 0]}}
+      ]}
+    ],
+    "shots": [
+      {"id": "wide-two-shot", "start": 0, "end": 3, "camera": {"position": [0, 2, -4.5], "target": [0, 1, 0], "lens_mm": 35}},
+      {"id": "medium-embrace", "start": 3, "end": 7, "camera": {"position": [0, 1.6, -2.5], "target": [0, 1.2, 0], "lens_mm": 50}},
+      {"id": "close-embrace", "start": 7, "end": 10, "camera": {"position": [0, 1.55, -1.8], "target": [0, 1.35, 0], "lens_mm": 85}}
+    ]
+  }]
+}
