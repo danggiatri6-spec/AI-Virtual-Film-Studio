@@ -10,6 +10,7 @@ import type {
   GenerationAttemptItem,
   GlobalAssetItem,
   HealthStatus,
+  ImageProviderSummary,
   JobRecord,
   KeyframePlan,
   KeyframeRecommendation,
@@ -501,5 +502,20 @@ export class CoreApiClient {
       `/api/projects/${encodeURIComponent(projectId)}/global-assets`
     );
     return res.refs ?? [];
+  }
+
+  async listImageProviders(): Promise<ImageProviderSummary[]> {
+    const res = await this.request<{ providers: ImageProviderSummary[] }>("/api/image-providers");
+    return res.providers ?? [];
+  }
+
+  selectBibleSlotVersion(
+    projectId: string,
+    payload: { owner_id: string; slot: string; version: number }
+  ): Promise<{ bible: ProjectBible }> {
+    return this.request<{ bible: ProjectBible }>(
+      `/api/projects/${encodeURIComponent(projectId)}/bible/select-version`,
+      { method: "POST", body: JSON.stringify(payload) }
+    );
   }
 }

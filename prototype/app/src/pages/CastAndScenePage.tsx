@@ -35,7 +35,7 @@ export function CastAndScenePage() {
   const { adapter, mode, selectedProjectId, setActiveTab } = useStudioStore();
   const queryClient = useQueryClient();
   const [bibleTab, setBibleTab] = useState<BibleTab>("characters");
-  const [providerId, setProviderId] = useState<"mock" | "gemini">("mock");
+  const [providerId, setProviderId] = useState<string>("seedream");
   const [characters, setCharacters] = useState<CastCharacter[]>([]);
   const [scenes, setScenes] = useState<CastScene[]>([]);
   const [impactNotice, setImpactNotice] = useState<string | null>(null);
@@ -59,6 +59,21 @@ export function CastAndScenePage() {
   const globalAssetsQuery = useQuery({
     queryKey: ["global-assets", mode, globalQueryText, globalTypeFilter],
     queryFn: () => adapter.listGlobalAssets({ q: globalQueryText, asset_type: globalTypeFilter || undefined }),
+  });
+
+  const imageProvidersQuery = useQuery({
+    queryKey: ["image-providers", mode],
+    queryFn: () => adapter.listImageProviders(),
+  });
+
+  const selectSlotVersionMutation = useMutation({
+    mutationFn: (payload: { owner_id: string; slot: string; version: number }) =>
+      adapter.selectBibleSlotVersion(selectedProjectId!, payload),
+    onSuccess: () => {
+      setActionError(null);
+      invalidateBible();
+    },
+    onError: (err: Error) => setActionError(err.message),
   });
 
   const publishGlobalMutation = useMutation({
@@ -267,10 +282,18 @@ export function CastAndScenePage() {
               className="avfs-input"
               style={{ width: "auto" }}
               value={providerId}
-              onChange={(e) => setProviderId(e.target.value as "mock" | "gemini")}
+              onChange={(e) => setProviderId(e.target.value)}
             >
-              <option value="mock">Mock（本地测试占位）</option>
-              <option value="gemini">Gemini（需真实 API Key）</option>
+              {(imageProvidersQuery.data ?? [
+                { provider_id: "seedream", label: "火山方舟 Seedream", configured: false, is_mock: false },
+                { provider_id: "qwen_image", label: "阿里云百炼 Qwen-Image", configured: false, is_mock: false },
+                { provider_id: "gemini", label: "Gemini Imagen", configured: false, is_mock: false },
+                { provider_id: "mock", label: "Mock（仅测试占位）", configured: true, is_mock: true },
+              ]).map((p) => (
+                <option key={p.provider_id} value={p.provider_id}>
+                  {p.label} {p.is_mock ? "[测试占位]" : p.configured ? "[已配置]" : "[未配置API Key]"}
+                </option>
+              ))}
             </select>
             <button
               type="button"
@@ -399,15 +422,48 @@ export function CastAndScenePage() {
                   <div key={slot.slot} style={{ border: "1px solid #e5e7eb", borderRadius: 6, padding: 6, textAlign: "center" }}>
                     <div style={{ fontSize: 11, fontWeight: 600 }}>{slot.label}</div>
                     {slot.asset_id && slot.status !== "FAILED" ? (
-                      <img
-                        src={adapter.resolveMediaUrl(`/api/assets/${encodeURIComponent(slot.asset_id)}/file`)}
-                        alt={slot.label}
-                        style={{ width: "100%", height: 64, objectFit: "cover", borderRadius: 4, marginTop: 4 }}
-                      />
+                      <>
+                        <img
+                          src={adapter.resolveMediaUrl(`/api/assets/${encodeURIComponent(slot.asset_id)}/file`)}
+                          alt={slot.label}
+                          style={{ width: "100%", height: 64, objectFit: "cover", borderRadius: 4, marginTop: 4 }}
+                        />
+                        <div style={{ fontSize: 10, color: slot.is_real_generated ? "#16a34a" : "#d97706", marginTop: 2 }}>
+                          {slot.is_real_generated ? "真实生成" : "Mock占位"} · v{slot.version}
+                        </div>
+                        {slot.model && (
+                          <div style={{ fontSize: 9, color: "#6b7280", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={`model=${slot.model} job=${slot.job_id || ""}`}>
+                            {slot.model}
+                          </div>
+                        )}
+                      </>
                     ) : (
-                      <div style={{ height: 64, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: slot.status === "FAILED" ? "#dc2626" : "#6b7280" }}>
+                      <div
+                        style={{ height: 64, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: slot.status === "FAILED" ? "#dc2626" : "#6b7280" }}
+                        title={slot.error || ""}
+                      >
                         {STATUS_LABELS[slot.status]}
                       </div>
+                    )}
+                    {slot.history && slot.history.length > 1 && (
+                      <select
+                        className="avfs-input"
+                        style={{ fontSize: 10, padding: "1px 4px", marginTop: 4 }}
+                        value={slot.version}
+                        onChange={(e) =>
+                          selectSlotVersionMutation.mutate({
+                            owner_id: c.character_id,
+                            slot: slot.slot,
+                            version: Number(e.target.value),
+                          })
+                        }
+                      >
+                        {slot.history.map((h) => (
+                          <option key={h.version} value={h.version}>
+                            v{h.version} ({h.is_real_generated ? "真" : "Mock"})
+                          </option>
+                        ))}
+                      </select>
                     )}
                     <button
                       type="button"

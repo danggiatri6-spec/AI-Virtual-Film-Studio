@@ -61,10 +61,13 @@ class ReferenceImageSlot:
     version: int = 0
     status: str = "DRAFT"
     provider_id: str | None = None
+    model: str = ""
+    job_id: str | None = None
     is_mock: bool = False
     is_real_generated: bool = False
     error: str | None = None
     prompt_used: str = ""
+    history: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -1007,6 +1010,7 @@ def generate_bible_references(
     provider_id: str = "mock",
     target_ids: list[str] | None = None,
     slots: list[str] | None = None,
+    job_id: str | None = None,
 ) -> dict[str, Any]:
     """Generate reference images for Characters, Environments, and Props and register them in UnifiedAssetRegistry."""
     root = Path(projects_root)
@@ -1032,9 +1036,11 @@ def generate_bible_references(
         color_hint: tuple[int, int, int],
         extra_meta: dict[str, Any],
     ) -> None:
-        out_file = work_dir / f"{owner_id}_{slot_obj.slot}.png"
+        next_ver = len(slot_obj.history) + 1
+        out_file = work_dir / f"{owner_id}_{slot_obj.slot}_v{next_ver}.png"
         slot_obj.status = "GENERATING"
         slot_obj.error = None
+        slot_obj.job_id = job_id
         try:
             res: ImageGenerationResult = provider.generate_image(
                 prompt=prompt,
@@ -1058,6 +1064,8 @@ def generate_bible_references(
                     "slot": slot_obj.slot,
                     "provider_id": res.provider_id,
                     "model": res.model,
+                    "job_id": job_id,
+                    "prompt_used": res.prompt,
                     "is_mock": res.is_mock,
                     "is_real_generated": res.is_real_generated,
                     "reference_mode": res.reference_mode,
@@ -1068,10 +1076,35 @@ def generate_bible_references(
             slot_obj.version = reg_asset.version
             slot_obj.status = "REVIEW"
             slot_obj.provider_id = res.provider_id
+            slot_obj.model = res.model
+            slot_obj.job_id = job_id
             slot_obj.is_mock = res.is_mock
             slot_obj.is_real_generated = res.is_real_generated
             slot_obj.prompt_used = res.prompt
-            generated.append({"owner_id": owner_id, "slot": slot_obj.slot, "asset_id": asset_id, "is_real_generated": res.is_real_generated})
+            slot_obj.history.append(
+                {
+                    "version": reg_asset.version,
+                    "asset_id": reg_asset.asset_id,
+                    "provider_id": res.provider_id,
+                    "model": res.model,
+                    "job_id": job_id,
+                    "prompt_used": res.prompt,
+                    "is_mock": res.is_mock,
+                    "is_real_generated": res.is_real_generated,
+                    "created_at": _utc_now(),
+                }
+            )
+            generated.append(
+                {
+                    "owner_id": owner_id,
+                    "slot": slot_obj.slot,
+                    "asset_id": reg_asset.asset_id,
+                    "version": reg_asset.version,
+                    "model": res.model,
+                    "job_id": job_id,
+                    "is_real_generated": res.is_real_generated,
+                }
+            )
         except Exception as exc:
             slot_obj.status = "FAILED"
             slot_obj.error = str(exc)
@@ -1123,7 +1156,17 @@ def generate_bible_references(
                 ref_paths=env_anchors,
                 aspect_ratio="16:9",
                 color_hint=(92, 108, 128),
-                extra_meta={"environment_id": env.environment_id, "scene_id": env.scene_id, "name": env.name},
+                extra_meta={
+                    "environment_id": env.environment_id,
+                    "scene_id": env.scene_id,
+                    "name": env.name,
+                    "dimensions_and_layout": env.dimensions_and_layout,
+                    "doors_and_windows": env.doors_and_windows,
+                    "furniture_positions": env.furniture_positions,
+                    "key_prop_positions": env.key_prop_positions,
+                    "lighting_and_sources": env.lighting_and_sources,
+                    "camera_directions": env.camera_directions,
+                },
             )
             if slot_obj.asset_id and slot_obj.status != "FAILED":
                 env_anchors.append(reg.resolve_storage_path(slot_obj.asset_id))
@@ -1601,3 +1644,51 @@ def import_global_asset_into_bible(
     )
     save_bible(Path(projects_root) / project_id, bible)
     return {"local_asset_id": local_id, "project_link": link, "bible": bible.to_dict()}
+
+
+def select_slot_version(
+    bible: ProjectBible,
+    owner_id: str,
+    slot_name: str,
+    version: int,
+) -> ReferenceImageSlot:
+    """Select a historical candidate version as the active official version for a reference slot."""
+    key = owner_id.strip().upper()
+    slot_obj: ReferenceImageSlot | None = None
+    if key.startswith("CHAR_"):
+        ch = bible.get_character_by_id(key)
+        if ch:
+            if ch.status == "LOCKED":
+                raise LockViolationError(f"Character {key} is LOCKED; unlock or create new version first.")
+            slot_obj = ch.reference_sheets.get(slot_name)
+    elif key.startswith("ENV_"):
+        ev = bible.get_environment_by_id(key)
+        if ev:
+            if ev.status == "LOCKED":
+                raise LockViolationError(f"Environment {key} is LOCKED; unlock or create new version first.")
+            slot_obj = ev.reference_views.get(slot_name)
+    elif key.startswith("PROP_"):
+        pr = bible.get_prop_by_id(key)
+        if pr:
+            if pr.status == "LOCKED":
+                raise LockViolationError(f"Prop {key} is LOCKED; unlock or create new version first.")
+            if pr.reference_image.slot == slot_name:
+                slot_obj = pr.reference_image
+
+    if slot_obj is None:
+        raise ValueError(f"Reference slot '{owner_id}/{slot_name}' not found.")
+
+    match = next((h for h in slot_obj.history if int(h.get("version", 0)) == int(version)), None)
+    if match is None:
+        raise ValueError(f"Version v{version} not found in history for '{owner_id}/{slot_name}'.")
+
+    slot_obj.version = int(match["version"])
+    slot_obj.asset_id = match["asset_id"]
+    slot_obj.provider_id = match.get("provider_id")
+    slot_obj.model = match.get("model", "")
+    slot_obj.job_id = match.get("job_id")
+    slot_obj.prompt_used = match.get("prompt_used", "")
+    slot_obj.is_mock = bool(match.get("is_mock", False))
+    slot_obj.is_real_generated = bool(match.get("is_real_generated", False))
+    slot_obj.status = "APPROVED"
+    return slot_obj

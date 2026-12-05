@@ -444,9 +444,43 @@ def register_default_executors(
             },
         }
 
+    def exec_bible_reference_generation(
+        job: Job,
+        report_progress: ProgressCallback,
+        is_cancelled: CancelCheck,
+    ) -> dict[str, Any]:
+        from .bible import extract_bibles_from_script_or_film, generate_bible_references, load_bible, save_bible
+
+        params = job.input_parameters
+        pdir = project.resolve_project_dir(root, job.project_id)
+        bible_obj = load_bible(pdir, project_id=job.project_id)
+        if bible_obj is None:
+            film = project.load_effective_film(root, job.project_id)
+            bible_obj = extract_bibles_from_script_or_film(job.project_id, film=film)
+            save_bible(pdir, bible_obj)
+        report_progress(0.2)
+        if is_cancelled():
+            return {"output_assets": []}
+        res = generate_bible_references(
+            root,
+            job.project_id,
+            bible_obj,
+            provider_id=str(params.get("provider_id") or "mock"),
+            target_ids=params.get("target_ids"),
+            slots=params.get("slots"),
+            job_id=job.job_id,
+        )
+        report_progress(1.0)
+        return {
+            "output_assets": [g["asset_id"] for g in res.get("generated", []) if g.get("asset_id")],
+            "bible": bible_obj.to_dict(),
+            **res,
+        }
+
     manager.register_executor("blender_render", exec_blender_render)
     manager.register_executor("ai_video_generation", exec_ai_video)
     manager.register_executor("continuity_review", exec_continuity_review)
     manager.register_executor("media_processing", exec_media_processing)
     manager.register_executor("film_assembly", exec_film_assembly)
     manager.register_executor("script_analysis", exec_script_analysis)
+    manager.register_executor("bible_reference_generation", exec_bible_reference_generation)

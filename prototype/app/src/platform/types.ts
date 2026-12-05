@@ -10,6 +10,7 @@ import type {
   GenerationAttemptItem,
   GlobalAssetItem,
   HealthStatus,
+  ImageProviderSummary,
   JobRecord,
   KeyframePlan,
   KeyframeRecommendation,
@@ -142,4 +143,9 @@ export interface PlatformAdapter {
     payload: { global_asset_id: string; version_id?: string; mode: "REFERENCE" | "FORK"; project_role?: string }
   ): Promise<{ local_asset_id: string; bible: ProjectBible }>;
   listProjectGlobalRefs(projectId: string): Promise<ProjectGlobalRef[]>;
+  listImageProviders(): Promise<ImageProviderSummary[]>;
+  selectBibleSlotVersion(
+    projectId: string,
+    payload: { owner_id: string; slot: string; version: number }
+  ): Promise<{ bible: ProjectBible }>;
 }

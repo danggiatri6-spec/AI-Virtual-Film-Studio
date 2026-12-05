@@ -11,6 +11,7 @@ import type {
   GenerationAttemptItem,
   GlobalAssetItem,
   HealthStatus,
+  ImageProviderSummary,
   JobRecord,
   KeyframePlan,
   KeyframeRecommendation,
@@ -544,5 +545,23 @@ export class CloudPlatform implements PlatformAdapter {
   async listProjectGlobalRefs(projectId: string): Promise<ProjectGlobalRef[]> {
     if (this.client) return this.client.listProjectGlobalRefs(projectId);
     return [];
+  }
+
+  async listImageProviders(): Promise<ImageProviderSummary[]> {
+    if (this.client) return this.client.listImageProviders();
+    return [
+      { provider_id: "seedream", label: "火山方舟 Seedream", model: "doubao-seedream-4-0-250828", configured: false, is_mock: false, capabilities: {} },
+      { provider_id: "qwen_image", label: "阿里云百炼 Qwen-Image", model: "qwen-image-3.0", configured: false, is_mock: false, capabilities: {} },
+      { provider_id: "gemini", label: "Gemini Imagen", model: "gemini-2.5-flash-image", configured: false, is_mock: false, capabilities: {} },
+      { provider_id: "mock", label: "Mock（仅测试占位）", model: "mock-image-v1", configured: true, is_mock: true, capabilities: {} },
+    ];
+  }
+
+  async selectBibleSlotVersion(
+    projectId: string,
+    payload: { owner_id: string; slot: string; version: number }
+  ): Promise<{ bible: ProjectBible }> {
+    if (this.client) return this.client.selectBibleSlotVersion(projectId, payload);
+    throw new Error("Cloud mock selectBibleSlotVersion requires backend connection.");
   }
 }

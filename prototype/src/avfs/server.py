@@ -43,6 +43,7 @@ from .bible import (
     lock_bible_assets,
     publish_bible_asset_to_global,
     save_bible,
+    select_slot_version,
     update_character_profile,
     update_environment_profile,
     update_prop_profile,
@@ -50,6 +51,7 @@ from .bible import (
 from .continuity import audit_asset_continuity, check_continuity
 from .film import FilmFormatError
 from .global_assets import GlobalAssetLibrary
+from .image_gen import list_image_providers
 from .planner import bind_bibles_to_film, plan_storyboard_with_bibles
 from .job_workers import register_default_executors
 from .jobs import Job, JobError, JobManager
@@ -269,6 +271,8 @@ def make_handler(backend: StudioBackend):
                             ]
                         }
                     )
+                if path == "/api/image-providers":
+                    return self._send({"providers": list_image_providers(backend.projects_root / ".gen_work")})
                 if path == "/api/global-assets":
                     qs = parse_qs(parsed.query)
                     lib = GlobalAssetLibrary(backend.projects_root)
@@ -312,6 +316,8 @@ def make_handler(backend: StudioBackend):
                     aid = path[len("/api/assets/") : -len("/file")].strip("/")
                     reg = project.get_project_asset_registry(backend.projects_root)
                     return self._send_file(reg.resolve_storage_path(aid))
+                if path == "/api/image-providers":
+                    return self._send({"providers": list_image_providers(backend.projects_root / ".gen_work")})
                 if path == "/api/global-assets":
                     lib = GlobalAssetLibrary(backend.projects_root)
                     ver = lib.create_asset(
@@ -664,6 +670,8 @@ def make_handler(backend: StudioBackend):
                             force_reconcile=bool(body.get("force_reconcile", False)),
                         )
                         return self._send(backend.serialize_job(job), 202)
+                if path == "/api/image-providers":
+                    return self._send({"providers": list_image_providers(backend.projects_root / ".gen_work")})
                 if path == "/api/global-assets":
                     lib = GlobalAssetLibrary(backend.projects_root)
                     ver = lib.create_asset(
@@ -938,6 +946,13 @@ def make_handler(backend: StudioBackend):
                                 sh["production_status"] = "pending"
                         pdir = project.resolve_project_dir(backend.projects_root, pid)
                         bible_obj = load_bible(pdir, project_id=pid)
+                        if (bible_obj is not None or bool(body.get("require_bible"))) and not bool(body.get("allow_skip_review", False)):
+                            readiness = check_bible_readiness(bible_obj)
+                            if not readiness["ready_for_storyboard"]:
+                                missing = ", ".join(readiness["missing"])
+                                raise ValueError(
+                                    f"请先生成并审核人物与场景参考图后再生成正式分镜（缺少：{missing}）。"
+                                )
                         if bible_obj is not None:
                             compiled = bind_bibles_to_film(compiled, bible_obj)
                         saved = project.save_film(
@@ -1183,21 +1198,48 @@ def make_handler(backend: StudioBackend):
                         )
                     if rest.endswith("/bible/generate-references"):
                         pid = rest[: -len("/bible/generate-references")].strip("/")
+                        job = backend.job_manager.submit_job(
+                            project_id=pid,
+                            job_type="bible_reference_generation",
+                            input_parameters={
+                                "provider_id": str(body.get("provider_id") or "mock"),
+                                "target_ids": body.get("target_ids"),
+                                "slots": body.get("slots"),
+                            },
+                            run_async=bool(body.get("run_async", False)),
+                        )
+                        res_data = job.result or {}
+                        return self._send(
+                            {
+                                "project_id": pid,
+                                "job_id": job.job_id,
+                                "job": backend.serialize_job(job),
+                                "bible": res_data.get("bible"),
+                                "generated": res_data.get("generated", []),
+                                "failed": res_data.get("failed", []),
+                                "readiness": res_data.get("readiness"),
+                            }
+                        )
+                    if rest.endswith("/bible/select-version"):
+                        pid = rest[: -len("/bible/select-version")].strip("/")
                         pdir = project.resolve_project_dir(backend.projects_root, pid)
                         bible_obj = load_bible(pdir, project_id=pid)
                         if bible_obj is None:
-                            doc = mcp_server.get_film(pid)
-                            bible_obj = extract_bibles_from_script_or_film(pid, film=doc["film"])
-                            save_bible(pdir, bible_obj)
-                        res = generate_bible_references(
-                            backend.projects_root,
-                            pid,
+                            raise ValueError("Project Bible not found.")
+                        slot_obj = select_slot_version(
                             bible_obj,
-                            provider_id=str(body.get("provider_id") or "mock"),
-                            target_ids=body.get("target_ids"),
-                            slots=body.get("slots"),
+                            str(body["owner_id"]),
+                            str(body["slot"]),
+                            int(body["version"]),
                         )
-                        return self._send({"project_id": pid, "bible": bible_obj.to_dict(), **res})
+                        save_bible(pdir, bible_obj)
+                        return self._send(
+                            {
+                                "project_id": pid,
+                                "slot": slot_obj.to_dict(),
+                                "bible": bible_obj.to_dict(),
+                            }
+                        )
                     if "/bible/assets/" in rest and rest.endswith("/version"):
                         pid, tail = rest.split("/bible/assets/", 1)
                         pid = pid.strip("/")

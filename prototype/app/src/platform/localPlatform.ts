@@ -11,6 +11,7 @@ import type {
   GenerationAttemptItem,
   GlobalAssetItem,
   HealthStatus,
+  ImageProviderSummary,
   JobRecord,
   KeyframePlan,
   KeyframeRecommendation,
@@ -315,5 +316,16 @@ export class LocalPlatform implements PlatformAdapter {
 
   listProjectGlobalRefs(projectId: string): Promise<ProjectGlobalRef[]> {
     return this.client.listProjectGlobalRefs(projectId);
+  }
+
+  listImageProviders(): Promise<ImageProviderSummary[]> {
+    return this.client.listImageProviders();
+  }
+
+  selectBibleSlotVersion(
+    projectId: string,
+    payload: { owner_id: string; slot: string; version: number }
+  ): Promise<{ bible: ProjectBible }> {
+    return this.client.selectBibleSlotVersion(projectId, payload);
   }
 }

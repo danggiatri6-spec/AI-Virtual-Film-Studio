@@ -253,10 +253,31 @@ export interface ReferenceImageSlot {
   version: number;
   status: AssetBibleStatus;
   provider_id?: string | null;
+  model?: string;
+  job_id?: string | null;
   is_mock?: boolean;
   is_real_generated?: boolean;
   error?: string | null;
   prompt_used?: string;
+  history?: {
+    version: number;
+    asset_id: string;
+    provider_id?: string;
+    model?: string;
+    job_id?: string | null;
+    is_mock?: boolean;
+    is_real_generated?: boolean;
+    created_at?: string;
+  }[];
+}
+
+export interface ImageProviderSummary {
+  provider_id: string;
+  label: string;
+  model: string;
+  configured: boolean;
+  is_mock: boolean;
+  capabilities: Record<string, unknown>;
 }
 
 export interface CharacterProfile {
