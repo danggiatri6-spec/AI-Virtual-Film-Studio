@@ -1,0 +1,16 @@
+{
+  "name": "avfs-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows x64 Electron shell for AVFS Local Portable",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "typescript": "^5.7.2"
+  }
+}

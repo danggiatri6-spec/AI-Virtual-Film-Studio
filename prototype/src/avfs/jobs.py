@@ -672,6 +672,22 @@ class JobManager:
             conn.commit()
         return recovered
 
+    def resume_queued_jobs(self, *, run_async: bool = True) -> list[str]:
+        """Dispatch any persisted 'queued' jobs that have a registered executor."""
+        resumed: list[str] = []
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT job_id, job_type FROM jobs WHERE status = 'queued' ORDER BY created_at ASC, rowid ASC"
+            ).fetchall()
+        for r in rows:
+            jid = r["job_id"]
+            if r["job_type"] in self._executors:
+                t = self._threads.get(jid)
+                if t is None or not t.is_alive():
+                    self._dispatch(jid, run_async=run_async)
+                    resumed.append(jid)
+        return resumed
+
     def wait_for_job(self, job_id: str, timeout: float = 30.0) -> Job:
         """Wait for an async job thread to finish (helper for tests & sync callers)."""
         t = self._threads.get(job_id)
