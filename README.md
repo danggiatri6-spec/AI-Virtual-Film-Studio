@@ -43,6 +43,8 @@ avfs validate examples\quiet_reunion.json
 avfs sample examples\quiet_reunion.json --actor maya --time 2.5
 # Fast preview render (default: 480x270, 3 FPS, or --keyframes-only for 1 frame per shot)
 avfs render examples\quiet_reunion.json --output .\preview_frames --backend blender --mode preview --keyframes-only
+# Start the local 3D Cel Studio Web UI
+avfs serve --projects .\projects --port 8765
 # Incremental shot-level preview & single-shot rendering
 avfs render examples\sixty_second_drama.json --output .\inc_out --backend blender --mode preview --keyframes-only --incremental
 avfs render examples\sixty_second_drama.json --output .\inc_out --backend blender --mode final --shot shot-07-reaction
@@ -95,7 +97,7 @@ Optional actor-execution adapters: SL, then UVW
 - [x] MVP-06: smooth-skinned humanoid mesh, two-bone analytical arm IK, body-clearance contact constraints, foot locking, smoothstep action blending, preview/final render modes, and Screenplay-to-Performance Planner (`avfs plan`)
 - [x] MVP-07: Scene Asset Registry (`living_room_01`), semantic spatial relation resolver, 6-shot Camera Director, `StoryBeat` IR planner, and 31s end-to-end short drama (`quiet_reunion.json`) rendered to 24 FPS 720p MP4
 - [x] MVP-08: 3D Cel Studio (`LLMDirectorBackend`, causal `PerformanceEvent` layer, `Reaction Shot` + continuity validation, shot-level `--incremental` / `--shot` rendering, and 60s emotional short drama `sixty_second_drama.json`)
-- [ ] MVP-09: Interactive studio timeline UI & multi-scene editing
+- [x] MVP-09: Cel Studio Production Framework integration (`project.py` series/episode inheritance & `revision` locking, `mcp_server.py` 14+ MCP tools, `server.py` + `web/` 3D Cel Studio UI, and `easing.py` Cel easing curves)
 
 ## Preview screenshots (`The Quiet Reunion`)
 

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>3D Cel Studio — AVFS</title>
+  <link rel="stylesheet" href="/studio.css" />
+</head>
+<body>
+  <header>
+    <h1>3D Cel Studio (AVFS)</h1>
+    <span id="status-pill">Ready</span>
+  </header>
+  <main class="layout">
+    <aside class="panel">
+      <h2>Projects &amp; Episodes</h2>
+      <ul id="project-list"></ul>
+      <h2>Scenes &amp; Shots</h2>
+      <ul id="shot-list"></ul>
+    </aside>
+    <section class="stage">
+      <div class="toolbar">
+        <button id="btn-preview">Render Preview</button>
+        <button id="btn-final">Render Final (24fps)</button>
+        <span id="rev-label">rev: -</span>
+      </div>
+      <div class="viewer">
+        <img id="preview-img" alt="Preview frame" />
+        <video id="final-video" controls hidden></video>
+      </div>
+      <div class="controls">
+        <h3>Camera &amp; Actor Inspector</h3>
+        <pre id="inspector-json">Select a project to inspect shots and actors.</pre>
+      </div>
+    </section>
+  </main>
+  <script src="/studio.js"></script>
+</body>
+</html>

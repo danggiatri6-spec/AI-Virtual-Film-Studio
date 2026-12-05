@@ -1,0 +1,303 @@
+"""Series, episode, and standalone project management adapted from Cel Studio (celstudio/v2/project.py).
+
+Original pattern: MIT License, Copyright (c) 2026 Cel Studio contributors.
+Uses `avfs-film` v1 as the sole film runtime format with series asset inheritance and
+optimistic concurrency control (`revision`).
+"""
+from __future__ import annotations
+
+import copy
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from .film import FilmFormatError, validate_film
+
+_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+
+
+class ProjectError(ValueError):
+    """Raised on invalid project IDs, missing projects, or sandbox violations."""
+
+
+class RevisionConflictError(ProjectError):
+    """Raised when `expected_revision` does not match the stored project revision."""
+
+
+def validate_identifier(name: str, label: str = "identifier") -> str:
+    if not isinstance(name, str) or not _ID_RE.fullmatch(name):
+        raise ProjectError(
+            f"Invalid {label} '{name}': must match ^[a-zA-Z0-9][a-zA-Z0-9_-]{{0,63}}$."
+        )
+    return name
+
+
+def parse_project_id(project_id: str) -> tuple[str | None, str]:
+    """Parse '<film>' or '<series>/<episode>' (or '<series>/episodes/<episode>')."""
+    if not isinstance(project_id, str) or not project_id.strip():
+        raise ProjectError("project_id must be a non-empty string.")
+    if ".." in project_id or "\\" in project_id or project_id.startswith("/"):
+        raise ProjectError(f"Unsafe project_id '{project_id}'.")
+    parts = [p for p in project_id.strip("/").split("/") if p]
+    if len(parts) == 1:
+        return None, validate_identifier(parts[0], "project_id")
+    if len(parts) == 2:
+        return validate_identifier(parts[0], "series_id"), validate_identifier(parts[1], "episode_id")
+    if len(parts) == 3 and parts[1] == "episodes":
+        return validate_identifier(parts[0], "series_id"), validate_identifier(parts[2], "episode_id")
+    raise ProjectError(f"Invalid project_id format '{project_id}'.")
+
+
+def resolve_project_dir(projects_root: str | Path, project_id: str) -> Path:
+    """Resolve and sandbox-check a project directory under projects_root."""
+    root = Path(projects_root).resolve()
+    series_id, item_id = parse_project_id(project_id)
+    target = (root / series_id / "episodes" / item_id) if series_id else (root / item_id)
+    resolved = target.resolve()
+    if root not in resolved.parents:
+        raise ProjectError(f"Path '{resolved}' escapes projects root '{root}'.")
+    return resolved
+
+
+def _default_film(title: str = "Untitled Film", fps: int = 24) -> dict[str, Any]:
+    return {
+        "format": "avfs-film",
+        "version": 1,
+        "title": title,
+        "fps": fps,
+        "revision": 1,
+        "scenes": [
+            {
+                "id": "living_room_01",
+                "duration": 4.0,
+                "set": {"asset": "sets.modern_living_room", "units": "meters", "origin": "room_center"},
+                "props": [],
+                "actors": [],
+                "shots": [
+                    {
+                        "id": "shot-01-establishing",
+                        "start": 0.0,
+                        "end": 4.0,
+                        "camera": {"position": [0.0, 2.0, -4.0], "target": [0.0, 1.0, 0.0], "lens_mm": 35.0},
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def create_series(
+    projects_root: str | Path,
+    series_id: str,
+    title: str = "",
+    *,
+    fps: int = 24,
+    library: dict[str, Any] | None = None,
+) -> Path:
+    """Create a series directory with shared library and revision=1."""
+    sid = validate_identifier(series_id, "series_id")
+    root = Path(projects_root).resolve()
+    sdir = (root / sid).resolve()
+    if root not in sdir.parents:
+        raise ProjectError("Series path escapes projects root.")
+    if sdir.exists():
+        raise ProjectError(f"Series '{sid}' already exists.")
+    (sdir / "episodes").mkdir(parents=True, exist_ok=True)
+    series_doc = {
+        "series_id": sid,
+        "title": title or sid,
+        "fps": fps,
+        "revision": 1,
+        "library": copy.deepcopy(library) if library is not None else {
+            "action_clips": {},
+            "actors": {},
+            "props": {},
+            "sets": {},
+        },
+    }
+    (sdir / "series.json").write_text(json.dumps(series_doc, indent=2), encoding="utf-8")
+    return sdir
+
+
+def create_episode(
+    projects_root: str | Path,
+    series_id: str,
+    episode_id: str,
+    title: str = "",
+    *,
+    film: dict[str, Any] | None = None,
+) -> Path:
+    """Create an episode inside an existing series, inheriting series defaults."""
+    sid = validate_identifier(series_id, "series_id")
+    eid = validate_identifier(episode_id, "episode_id")
+    root = Path(projects_root).resolve()
+    sfile = root / sid / "series.json"
+    if not sfile.is_file():
+        raise ProjectError(f"Series '{sid}' does not exist.")
+    series_doc = json.loads(sfile.read_text(encoding="utf-8"))
+
+    edir = (root / sid / "episodes" / eid).resolve()
+    if edir.exists():
+        raise ProjectError(f"Episode '{sid}/{eid}' already exists.")
+    edir.mkdir(parents=True, exist_ok=True)
+
+    ep_film = copy.deepcopy(film) if film is not None else _default_film(title or f"{sid} - {eid}", fps=int(series_doc.get("fps", 24)))
+    ep_film["revision"] = 1
+    validate_film(ep_film)
+    (edir / "film.json").write_text(json.dumps(ep_film, indent=2), encoding="utf-8")
+    return edir
+
+
+def create_project(
+    projects_root: str | Path,
+    project_id: str,
+    title: str = "",
+    *,
+    fps: int = 24,
+    film: dict[str, Any] | None = None,
+) -> Path:
+    """Create a standalone film project or '<series>/<episode>'."""
+    series_id, item_id = parse_project_id(project_id)
+    if series_id is not None:
+        return create_episode(projects_root, series_id, item_id, title=title, film=film)
+    pdir = resolve_project_dir(projects_root, item_id)
+    if pdir.exists():
+        raise ProjectError(f"Project '{item_id}' already exists.")
+    pdir.mkdir(parents=True, exist_ok=True)
+    doc = copy.deepcopy(film) if film is not None else _default_film(title or item_id, fps=fps)
+    doc["revision"] = 1
+    validate_film(doc)
+    (pdir / "film.json").write_text(json.dumps(doc, indent=2), encoding="utf-8")
+    return pdir
+
+
+def list_projects(projects_root: str | Path) -> list[dict[str, Any]]:
+    """List standalone films and series under projects_root."""
+    root = Path(projects_root).resolve()
+    if not root.exists():
+        return []
+    out: list[dict[str, Any]] = []
+    for entry in sorted(root.iterdir(), key=lambda p: p.name):
+        if not entry.is_dir():
+            continue
+        if (entry / "series.json").is_file():
+            sdoc = json.loads((entry / "series.json").read_text(encoding="utf-8"))
+            eps = list_episodes(root, entry.name)
+            out.append(
+                {
+                    "id": entry.name,
+                    "kind": "series",
+                    "title": sdoc.get("title", entry.name),
+                    "revision": sdoc.get("revision", 1),
+                    "episode_count": len(eps),
+                }
+            )
+        elif (entry / "film.json").is_file():
+            fdoc = json.loads((entry / "film.json").read_text(encoding="utf-8"))
+            out.append(
+                {
+                    "id": entry.name,
+                    "kind": "film",
+                    "title": fdoc.get("title", entry.name),
+                    "revision": fdoc.get("revision", 1),
+                    "scenes": len(fdoc.get("scenes", [])),
+                }
+            )
+    return out
+
+
+def list_episodes(projects_root: str | Path, series_id: str) -> list[dict[str, Any]]:
+    """List episodes inside a series."""
+    sid = validate_identifier(series_id, "series_id")
+    root = Path(projects_root).resolve()
+    sdir = (root / sid).resolve()
+    if not (sdir / "series.json").is_file():
+        raise ProjectError(f"Series '{sid}' not found.")
+    ep_root = sdir / "episodes"
+    if not ep_root.exists():
+        return []
+    out: list[dict[str, Any]] = []
+    for entry in sorted(ep_root.iterdir(), key=lambda p: p.name):
+        ffile = entry / "film.json"
+        if entry.is_dir() and ffile.is_file():
+            fdoc = json.loads(ffile.read_text(encoding="utf-8"))
+            out.append(
+                {
+                    "project_id": f"{sid}/{entry.name}",
+                    "episode_id": entry.name,
+                    "title": fdoc.get("title", entry.name),
+                    "revision": fdoc.get("revision", 1),
+                    "shots": sum(len(sc.get("shots", [])) for sc in fdoc.get("scenes", [])),
+                }
+            )
+    return out
+
+
+def _series_for_episode(projects_root: str | Path, project_id: str) -> dict[str, Any] | None:
+    series_id, _ = parse_project_id(project_id)
+    if series_id is None:
+        return None
+    sfile = Path(projects_root).resolve() / series_id / "series.json"
+    if not sfile.is_file():
+        raise ProjectError(f"Series '{series_id}' not found.")
+    return json.loads(sfile.read_text(encoding="utf-8"))
+
+
+def load_effective_film(projects_root: str | Path, project_id: str) -> dict[str, Any]:
+    """Load an episode or standalone film, merging shared series library without mutating it."""
+    pdir = resolve_project_dir(projects_root, project_id)
+    ffile = pdir / "film.json"
+    if not ffile.is_file():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    film = json.loads(ffile.read_text(encoding="utf-8"))
+
+    series_doc = _series_for_episode(projects_root, project_id)
+    if series_doc is not None:
+        lib = series_doc.get("library", {})
+        shared_clips = copy.deepcopy(lib.get("action_clips", {}))
+        local_clips = copy.deepcopy(film.get("action_clips", {}))
+        merged_clips = {**shared_clips, **local_clips}
+        if merged_clips:
+            film["action_clips"] = merged_clips
+
+        # Inherit shared actor asset defaults if an episode actor omits `asset`
+        shared_actors = lib.get("actors", {})
+        for scene in film.get("scenes", []):
+            for actor in scene.get("actors", []):
+                aid = actor.get("id")
+                if "asset" not in actor and aid in shared_actors and "asset" in shared_actors[aid]:
+                    actor["asset"] = copy.deepcopy(shared_actors[aid]["asset"])
+                if "display_name" not in actor and aid in shared_actors and "display_name" in shared_actors[aid]:
+                    actor["display_name"] = copy.deepcopy(shared_actors[aid]["display_name"])
+
+    validate_film(film)
+    return film
+
+
+def save_film(
+    projects_root: str | Path,
+    project_id: str,
+    film: dict[str, Any],
+    *,
+    expected_revision: int | None = None,
+) -> dict[str, Any]:
+    """Validate and save film.json with optimistic concurrency control (`expected_revision`)."""
+    pdir = resolve_project_dir(projects_root, project_id)
+    ffile = pdir / "film.json"
+    if not ffile.is_file():
+        raise ProjectError(f"Project '{project_id}' not found.")
+
+    current = json.loads(ffile.read_text(encoding="utf-8"))
+    current_rev = int(current.get("revision", 1))
+    if expected_revision is not None and expected_revision != current_rev:
+        raise RevisionConflictError(
+            f"Revision conflict for '{project_id}': expected {expected_revision}, found {current_rev}."
+        )
+
+    to_save = copy.deepcopy(film)
+    validate_film(to_save)
+    new_rev = current_rev + 1
+    to_save["revision"] = new_rev
+    ffile.write_text(json.dumps(to_save, indent=2), encoding="utf-8")
+    return to_save

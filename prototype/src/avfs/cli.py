@@ -55,8 +55,21 @@ def main(argv: list[str] | None = None) -> None:
     plan.add_argument("--fps", type=int, default=24)
     plan.add_argument("--output", help="optional output JSON file")
 
+    serve = commands.add_parser("serve", help="start the local 3D Cel Studio Web UI")
+    serve.add_argument("--projects", default="projects")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8765)
+
     args = parser.parse_args(argv)
     try:
+        if args.command == "serve":
+            from .server import create_server
+
+            srv = create_server(args.projects, host=args.host, port=args.port)
+            print(f"3D Cel Studio serving {Path(args.projects).resolve()} at http://{args.host}:{args.port}")
+            srv.serve_forever()
+            return
+
         if args.command == "plan":
             text = Path(args.screenplay).read_text(encoding="utf-8")
             planned = plan_screenplay(text, title=args.title, fps=args.fps)

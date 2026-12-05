@@ -1,0 +1,219 @@
+"""Local Web Studio HTTP server for 3D Cel Studio (AVFS), adapted from Cel Studio (celstudio/server.py).
+
+Original pattern: MIT License, Copyright (c) 2026 Cel Studio contributors.
+Provides project/episode browsing, shot inspection, preview frame serving, actor/camera
+updates, background render jobs, and byte-range MP4 streaming with CSP headers.
+"""
+from __future__ import annotations
+
+import json
+import mimetypes
+import re
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+from . import mcp_server, project
+from .film import FilmFormatError
+
+WEB_DIR = Path(__file__).resolve().parents[2] / "web"
+MAX_BODY = 16 * 1024 * 1024
+
+
+class StudioBackend:
+    """Thread-safe studio state and background render job manager."""
+
+    def __init__(self, projects_root: str | Path) -> None:
+        self.projects_root = mcp_server.configure(projects_root)
+        self.lock = threading.RLock()
+        self.jobs: dict[str, dict[str, Any]] = {}
+
+    def start_job(self, project_id: str, kind: str, fn) -> dict[str, Any]:
+        with self.lock:
+            jid = uuid.uuid4().hex[:12]
+            job = {"id": jid, "project_id": project_id, "kind": kind, "status": "running", "result": None, "error": None}
+            self.jobs[jid] = job
+
+        def _run() -> None:
+            try:
+                res = fn()
+                with self.lock:
+                    job.update(status="completed", result=res)
+            except Exception as exc:
+                with self.lock:
+                    job.update(status="failed", error=str(exc))
+
+        threading.Thread(target=_run, daemon=True).start()
+        return dict(job)
+
+    def get_job(self, job_id: str) -> dict[str, Any]:
+        with self.lock:
+            if job_id not in self.jobs:
+                raise project.ProjectError(f"Job '{job_id}' not found.")
+            return dict(self.jobs[job_id])
+
+
+def make_handler(backend: StudioBackend):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:
+            pass
+
+        def _send(self, payload: Any, status: int = 200, ctype: str = "application/json; charset=utf-8") -> None:
+            data = json.dumps(payload).encode("utf-8") if ctype.startswith("application/json") else payload
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
+            )
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _send_file(self, path: Path) -> None:
+            size = path.stat().st_size
+            start, end, status = 0, size - 1, 200
+            req_range = self.headers.get("Range")
+            if req_range:
+                m = re.fullmatch(r"bytes=(\d*)-(\d*)", req_range)
+                if not m or not any(m.groups()):
+                    return self._send({"error": "Invalid range"}, 416)
+                left, right = m.groups()
+                if left:
+                    start = int(left)
+                    end = min(size - 1, int(right)) if right else size - 1
+                else:
+                    start = max(0, size - int(right))
+                if start > end or start >= size:
+                    return self._send({"error": "Range out of bounds"}, 416)
+                status = 206
+
+            self.send_response(status)
+            self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(max(0, end - start + 1)))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            with path.open("rb") as fh:
+                fh.seek(start)
+                remaining = end - start + 1
+                while remaining > 0:
+                    chunk = fh.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+
+        def _read_json(self) -> dict[str, Any]:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > MAX_BODY:
+                raise ValueError("Invalid request body length.")
+            return json.loads(self.rfile.read(length).decode("utf-8"))
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            try:
+                if path in ("/", "/studio.html"):
+                    return self._send_file(WEB_DIR / "studio.html")
+                if path in ("/studio.js", "/studio.css"):
+                    return self._send_file(WEB_DIR / path.lstrip("/"))
+                if path == "/api/projects":
+                    return self._send(mcp_server.list_projects())
+                if path.startswith("/api/series/") and path.endswith("/episodes"):
+                    sid = path[len("/api/series/") : -len("/episodes")].strip("/")
+                    return self._send({"episodes": mcp_server.list_episodes(sid)})
+                if path.startswith("/api/jobs/"):
+                    jid = path[len("/api/jobs/") :].strip("/")
+                    return self._send(backend.get_job(jid))
+                if path.startswith("/api/projects/"):
+                    rest = path[len("/api/projects/") :]
+                    if rest.endswith("/film"):
+                        pid = rest[: -len("/film")].strip("/")
+                        return self._send(mcp_server.get_film(pid))
+                    if "/renders/" in rest:
+                        pid, rel = rest.split("/renders/", 1)
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        target = (pdir / "renders" / rel).resolve()
+                        if (pdir / "renders").resolve() not in target.parents or not target.is_file():
+                            return self._send({"error": "Render artifact not found"}, 404)
+                        return self._send_file(target)
+                return self._send({"error": "Not found"}, 404)
+            except (project.ProjectError, FilmFormatError, ValueError) as exc:
+                return self._send({"error": str(exc)}, 400)
+
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            try:
+                body = self._read_json()
+                if path == "/api/projects":
+                    return self._send(
+                        mcp_server.create_project(
+                            body["project_id"],
+                            body.get("title", ""),
+                            kind=body.get("kind", "film"),
+                            fps=int(body.get("fps", 24)),
+                        ),
+                        201,
+                    )
+                if path.startswith("/api/projects/"):
+                    rest = path[len("/api/projects/") :]
+                    if rest.endswith("/actor"):
+                        pid = rest[: -len("/actor")].strip("/")
+                        return self._send(
+                            mcp_server.update_actor_performance(
+                                pid,
+                                body["actor_id"],
+                                keyframes=body.get("keyframes"),
+                                action_tracks=body.get("action_tracks"),
+                                expected_revision=body.get("expected_revision"),
+                            )
+                        )
+                    if rest.endswith("/camera"):
+                        pid = rest[: -len("/camera")].strip("/")
+                        return self._send(
+                            mcp_server.update_camera(
+                                pid,
+                                body["shot_id"],
+                                body["camera"],
+                                expected_revision=body.get("expected_revision"),
+                            )
+                        )
+                    if rest.endswith("/preview"):
+                        pid = rest[: -len("/preview")].strip("/")
+                        job = backend.start_job(
+                            pid,
+                            "preview",
+                            lambda: mcp_server.render_preview(pid, backend=body.get("backend", "auto"), keyframes_only=True),
+                        )
+                        return self._send(job, 202)
+                    if rest.endswith("/final"):
+                        pid = rest[: -len("/final")].strip("/")
+                        job = backend.start_job(
+                            pid,
+                            "final",
+                            lambda: mcp_server.render_final_film(pid, backend=body.get("backend", "auto")),
+                        )
+                        return self._send(job, 202)
+                return self._send({"error": "Not found"}, 404)
+            except project.RevisionConflictError as exc:
+                return self._send({"error": str(exc)}, 409)
+            except (project.ProjectError, FilmFormatError, ValueError, KeyError) as exc:
+                return self._send({"error": str(exc)}, 400)
+
+    return Handler
+
+
+def create_server(projects_root: str | Path, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
+    """Create a configured ThreadingHTTPServer for the 3D Cel Studio Web UI."""
+    backend = StudioBackend(projects_root)
+    return ThreadingHTTPServer((host, port), make_handler(backend))
