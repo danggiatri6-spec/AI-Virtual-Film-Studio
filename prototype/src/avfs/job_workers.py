@@ -163,6 +163,9 @@ def register_default_executors(
 
         report_progress(0.95)
         cost_meta = params.get("cost_metadata") if isinstance(params.get("cost_metadata"), dict) else {}
+        est_cost = cost_meta.get("estimated_usd")
+        if est_cost is None and hasattr(active_provider, "estimate_cost"):
+            est_cost = active_provider.estimate_cost(duration)
         actual_cost = status.get("actual_cost")
         attempt_rec = project.record_generation_attempt(
             root,
@@ -173,7 +176,7 @@ def register_default_executors(
                 "provider_id": status.get("provider", active_provider.provider_name),
                 "model_id": status.get("model", active_provider.model_name),
                 "provider_task_id": tid,
-                "estimated_cost": cost_meta.get("estimated_usd"),
+                "estimated_cost": est_cost,
                 "actual_cost": actual_cost,
                 "duration": duration,
                 "resolution": asset.resolution or gen_params.get("resolution", [1280, 720]),
@@ -196,7 +199,7 @@ def register_default_executors(
                 "model": status.get("model"),
                 "duration": duration,
                 "provider_task_id": tid,
-                "estimated_cost": cost_meta.get("estimated_usd"),
+                "estimated_cost": est_cost,
                 "actual_cost": actual_cost,
             },
         }

@@ -30,7 +30,12 @@ from .jobs import Job, JobError, JobManager
 from .media_registry import MediaAssetRegistry, MediaRegistryError
 from .planner import StoryBeat, StoryPlan, compile_story_plan_to_film
 from .render.blender import find_blender
-from .video_gen import MockVideoGenerationProvider, RunwayVideoGenerationProvider, get_video_provider
+from .video_gen import (
+    GeminiVideoGenerationProvider,
+    MockVideoGenerationProvider,
+    RunwayVideoGenerationProvider,
+    get_video_provider,
+)
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 APP_DIST_DIR = Path(__file__).resolve().parents[2] / "app" / "dist"
@@ -194,18 +199,19 @@ def make_handler(backend: StudioBackend):
                         }
                     )
                 if path == "/api/providers":
+                    gm = GeminiVideoGenerationProvider(backend.projects_root / ".gen_work")
                     rw = RunwayVideoGenerationProvider(backend.projects_root / ".gen_work")
                     mk = backend.video_provider
                     return self._send(
                         {
                             "providers": [
                                 {
-                                    "provider_id": "mock",
-                                    "label": "内置离线模拟",
-                                    "model_id": mk.model_name,
-                                    "configured": True,
-                                    "is_mock": True,
-                                    "capabilities": mk.capabilities(),
+                                    "provider_id": "gemini",
+                                    "label": "Google Gemini Veo",
+                                    "model_id": gm.model_name,
+                                    "configured": gm.is_configured(),
+                                    "is_mock": False,
+                                    "capabilities": gm.capabilities(),
                                 },
                                 {
                                     "provider_id": "runway",
@@ -214,6 +220,14 @@ def make_handler(backend: StudioBackend):
                                     "configured": rw.is_configured(),
                                     "is_mock": False,
                                     "capabilities": rw.capabilities(),
+                                },
+                                {
+                                    "provider_id": "mock",
+                                    "label": "内置离线模拟",
+                                    "model_id": mk.model_name,
+                                    "configured": True,
+                                    "is_mock": True,
+                                    "capabilities": mk.capabilities(),
                                 },
                             ]
                         }
@@ -635,6 +649,8 @@ def make_handler(backend: StudioBackend):
                                 project_id=pid,
                                 job_type="ai_video_generation",
                                 input_parameters={
+                                    "shot_id": sid,
+                                    "provider_id": body.get("provider_id"),
                                     "prompt": target_shot.get("description") or sid,
                                     "duration": max(1.0, float(target_shot["end"]) - float(target_shot["start"])),
                                 },

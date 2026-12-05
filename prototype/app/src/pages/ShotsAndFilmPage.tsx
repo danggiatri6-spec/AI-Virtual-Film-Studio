@@ -328,9 +328,24 @@ export function ShotsAndFilmPage() {
                     <span className="avfs-badge">{att.status === "succeeded" ? "成功" : "失败"}</span>
                   </div>
                   <div className="avfs-item-sub">
-                    时长：{att.duration ?? "-"}s · 产物：{att.output_asset_ids.join(", ") || "无"}
+                    时长：{att.duration ?? "-"}s · 预计费用：
+                    {att.estimated_cost !== null && att.estimated_cost !== undefined
+                      ? `$${att.estimated_cost}`
+                      : "无法可靠估算"}
+                    {" · "}产物：{att.output_asset_ids.join(", ") || "无"}
                     {att.failure_reason ? ` · 失败原因：${att.failure_reason}` : ""}
                   </div>
+                  {att.status === "failed" && att.shot_id && (
+                    <div className="avfs-detail-actions" style={{ marginTop: 6 }}>
+                      <button
+                        type="button"
+                        className="avfs-btn avfs-btn-secondary"
+                        onClick={() => regenShotMutation.mutate(att.shot_id!)}
+                      >
+                        重试该镜头
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
