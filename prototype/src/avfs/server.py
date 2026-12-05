@@ -27,6 +27,7 @@ from .film import FilmFormatError
 from .job_workers import register_default_executors
 from .jobs import Job, JobError, JobManager
 from .media_registry import MediaAssetRegistry, MediaRegistryError
+from .planner import StoryBeat, StoryPlan, compile_story_plan_to_film
 from .render.blender import find_blender
 from .video_gen import MockVideoGenerationProvider
 
@@ -76,7 +77,7 @@ def make_handler(backend: StudioBackend):
             ):
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 
         def _is_authorized(self, parsed_query: str) -> bool:
             if not backend.auth_token:
@@ -203,7 +204,9 @@ def make_handler(backend: StudioBackend):
                     ]
                     return self._send({"count": len(items), "assets": items})
                 if path == "/api/projects":
-                    return self._send(mcp_server.list_projects())
+                    qs = parse_qs(parsed.query)
+                    q = qs.get("q", [None])[0]
+                    return self._send({"projects": project.list_projects(backend.projects_root, query=q)})
                 if path == "/api/media":
                     assets = [
                         {
@@ -260,6 +263,89 @@ def make_handler(backend: StudioBackend):
                     if rest.endswith("/film"):
                         pid = rest[: -len("/film")].strip("/")
                         return self._send(mcp_server.get_film(pid))
+                    if rest.endswith("/script"):
+                        pid = rest[: -len("/script")].strip("/")
+                        return self._send(project.get_script(backend.projects_root, pid))
+                    if rest.endswith("/analysis"):
+                        pid = rest[: -len("/analysis")].strip("/")
+                        return self._send({"project_id": pid, "analysis": project.get_analysis(backend.projects_root, pid)})
+                    if rest.endswith("/cast"):
+                        pid = rest[: -len("/cast")].strip("/")
+                        doc = mcp_server.get_film(pid)
+                        film = doc["film"]
+                        analysis = project.get_analysis(backend.projects_root, pid) or {}
+                        meta = project.get_project_meta(backend.projects_root, pid)
+                        cast_overrides = meta.get("cast_overrides", {})
+                        reg = project.get_project_asset_registry(backend.projects_root)
+                        proj_assets = [asdict(a) for a in reg.list_assets(tag=f"project:{pid}")]
+
+                        char_map: dict[str, dict[str, Any]] = {}
+                        for sc in film.get("scenes", []):
+                            for act in sc.get("actors", []):
+                                aid = act["id"]
+                                ov = cast_overrides.get("characters", {}).get(aid, {})
+                                char_map[aid] = {
+                                    "id": aid,
+                                    "name": ov.get("name") or act.get("display_name") or aid,
+                                    "description": ov.get("description", ""),
+                                    "reference_asset_ids": list(ov.get("reference_asset_ids", [])),
+                                }
+                        for ch in analysis.get("characters", []):
+                            aid = ch["id"]
+                            ov = cast_overrides.get("characters", {}).get(aid, {})
+                            if aid not in char_map:
+                                char_map[aid] = {
+                                    "id": aid,
+                                    "name": ov.get("name") or ch.get("name") or aid,
+                                    "description": ov.get("description") or ch.get("description", ""),
+                                    "reference_asset_ids": list(ov.get("reference_asset_ids") or ch.get("reference_asset_ids", [])),
+                                }
+
+                        scene_list = []
+                        for sc in film.get("scenes", []):
+                            sid = sc["id"]
+                            ov = cast_overrides.get("scenes", {}).get(sid, {})
+                            scene_list.append(
+                                {
+                                    "id": sid,
+                                    "name": ov.get("name") or sid,
+                                    "description": ov.get("description") or f"场景资产：{sc.get('set', {}).get('asset', '')}",
+                                    "duration": sc.get("duration", 0.0),
+                                }
+                            )
+                        return self._send(
+                            {
+                                "project_id": pid,
+                                "revision": doc["revision"],
+                                "characters": list(char_map.values()),
+                                "scenes": scene_list,
+                                "project_assets": proj_assets,
+                                "confirmed": bool(cast_overrides.get("confirmed", False)),
+                            }
+                        )
+                    if rest.endswith("/shots"):
+                        pid = rest[: -len("/shots")].strip("/")
+                        doc = mcp_server.get_film(pid)
+                        film = doc["film"]
+                        shots_out = []
+                        for sc in film.get("scenes", []):
+                            sc_actors = [a["id"] for a in sc.get("actors", [])]
+                            for sh in sc.get("shots", []):
+                                shots_out.append(
+                                    {
+                                        "shot_id": sh["id"],
+                                        "scene_id": sc["id"],
+                                        "start": sh["start"],
+                                        "end": sh["end"],
+                                        "actors": sh.get("actors", sc_actors),
+                                        "description": sh.get("description") or sh.get("story_beat") or sh["id"],
+                                        "story_beat": sh.get("story_beat"),
+                                        "production_mode": sh.get("production_mode", "deterministic"),
+                                        "production_status": sh.get("production_status", "pending"),
+                                        "camera": sh.get("camera", {}),
+                                    }
+                                )
+                        return self._send({"project_id": pid, "revision": doc["revision"], "shots": shots_out})
                     if rest.endswith("/continuity"):
                         pid = rest[: -len("/continuity")].strip("/")
                         film = project.load_effective_film(backend.projects_root, pid)
@@ -275,18 +361,22 @@ def make_handler(backend: StudioBackend):
                     if pid:
                         doc = mcp_server.get_film(pid)
                         film = doc["film"]
+                        meta = project.get_project_meta(backend.projects_root, pid)
                         scenes = film.get("scenes", [])
                         shots = [sh for sc in scenes for sh in sc.get("shots", [])]
+                        actor_ids = {a["id"] for sc in scenes for a in sc.get("actors", [])}
                         return self._send(
                             {
                                 "project_id": pid,
                                 "revision": doc["revision"],
                                 "title": film.get("title", pid),
+                                "description": meta.get("description", ""),
+                                "updated_at": meta.get("updated_at"),
                                 "fps": film.get("fps", 24),
                                 "duration": sum(float(sc.get("duration", 0.0)) for sc in scenes),
                                 "scene_count": len(scenes),
                                 "shot_count": len(shots),
-                                "actor_count": len(film.get("actors", [])),
+                                "actor_count": len(actor_ids),
                                 "film": film,
                             }
                         )
@@ -376,6 +466,68 @@ def make_handler(backend: StudioBackend):
                             raise FilmFormatError(f"Shot '{sid}' not found.")
                         saved = project.save_film(backend.projects_root, pid, film, expected_revision=body.get("expected_revision"))
                         return self._send({"project_id": pid, "shot_id": sid, "revision": saved["revision"]})
+                    if rest.endswith("/shots/generate"):
+                        pid = rest[: -len("/shots/generate")].strip("/")
+                        doc = mcp_server.get_film(pid)
+                        film = doc["film"]
+                        analysis = project.get_analysis(backend.projects_root, pid)
+                        if not analysis or not analysis.get("segments"):
+                            script_text = project.get_script(backend.projects_root, pid)["script"]
+                            if not script_text.strip():
+                                raise ValueError("请先编写并分析剧本后再生成镜头。")
+                            res = mcp_server.import_screenplay(pid, script_text, expected_revision=body.get("expected_revision"))
+                            return self._send(res)
+
+                        segs = analysis["segments"]
+                        scene_id = (analysis.get("scenes") or [{}])[0].get("id") or segs[0].get("scene_id") or "living_room_01"
+                        actor_ids = [c["id"] for c in analysis.get("characters", []) if c.get("id")] or ["maya"]
+                        beats = [
+                            StoryBeat(
+                                beat_index=idx,
+                                scene_id=s.get("scene_id") or scene_id,
+                                actors=list(s.get("actors") or actor_ids[:1]),
+                                relationship="companion",
+                                emotion=s.get("emotion", "calm"),
+                                cause=s.get("summary", ""),
+                                action_intent=s.get("action_intent", "idle"),
+                                target_id=s.get("target_id"),
+                                target_point=s.get("target_point"),
+                                shot_intent=s.get("shot_intent", "wide"),
+                                duration_s=float(s.get("duration_s", 2.0)),
+                                dialogue=s.get("dialogue"),
+                                reaction_mode=s.get("reaction_mode", "initiate"),
+                            )
+                            for idx, s in enumerate(segs)
+                        ]
+                        plan = StoryPlan(
+                            title=film.get("title", pid),
+                            fps=int(film.get("fps", 24)),
+                            scene_id=scene_id,
+                            actors=actor_ids,
+                            beats=beats,
+                            planner_source=analysis.get("analysis_source", "rule_based"),
+                        )
+                        compiled = compile_story_plan_to_film(plan)
+                        for idx, sh in enumerate(compiled["scenes"][0].get("shots", [])):
+                            if idx < len(segs):
+                                sh["story_beat"] = segs[idx].get("segment_id")
+                                sh["description"] = segs[idx].get("summary") or sh["id"]
+                                sh["actors"] = list(segs[idx].get("actors") or [])
+                                sh["production_mode"] = "deterministic"
+                                sh["production_status"] = "pending"
+                        saved = project.save_film(
+                            backend.projects_root,
+                            pid,
+                            compiled,
+                            expected_revision=body.get("expected_revision"),
+                        )
+                        return self._send(
+                            {
+                                "project_id": pid,
+                                "revision": saved["revision"],
+                                "shots": len(compiled["scenes"][0]["shots"]),
+                            }
+                        )
                     if rest.endswith("/generate"):
                         pid = rest[: -len("/generate")].strip("/")
                         prompt = body.get("prompt", "Generated shot")
@@ -402,6 +554,12 @@ def make_handler(backend: StudioBackend):
                         return self._send(backend.serialize_job(job), 202)
                     if rest.endswith("/script"):
                         pid = rest[: -len("/script")].strip("/")
+                        project.save_script(
+                            backend.projects_root,
+                            pid,
+                            body["script"],
+                            expected_revision=body.get("expected_revision"),
+                        )
                         return self._send(
                             mcp_server.import_screenplay(
                                 pid,
@@ -409,6 +567,71 @@ def make_handler(backend: StudioBackend):
                                 expected_revision=body.get("expected_revision"),
                             )
                         )
+                    if rest.endswith("/analyze"):
+                        pid = rest[: -len("/analyze")].strip("/")
+                        if isinstance(body.get("script"), str) and body["script"].strip():
+                            project.save_script(backend.projects_root, pid, body["script"])
+                        job = backend.job_manager.submit_job(
+                            project_id=pid,
+                            job_type="script_analysis",
+                            input_parameters={"script": body.get("script")},
+                            run_async=bool(body.get("run_async", True)),
+                        )
+                        return self._send(backend.serialize_job(job), 202)
+                    if rest.endswith("/regenerate") and "/shots/" in rest:
+                        pid, tail = rest.split("/shots/", 1)
+                        pid = pid.strip("/")
+                        sid = tail[: -len("/regenerate")].strip("/")
+                        doc = mcp_server.get_film(pid)
+                        target_shot = None
+                        target_scene = None
+                        for sc in doc["film"].get("scenes", []):
+                            for sh in sc.get("shots", []):
+                                if sh["id"] == sid:
+                                    target_shot = sh
+                                    target_scene = sc["id"]
+                                    break
+                        if target_shot is None:
+                            raise FilmFormatError(f"Shot '{sid}' not found.")
+                        mode = target_shot.get("production_mode", "deterministic")
+                        if mode == "generative":
+                            job = backend.job_manager.submit_job(
+                                project_id=pid,
+                                job_type="ai_video_generation",
+                                input_parameters={
+                                    "prompt": target_shot.get("description") or sid,
+                                    "duration": max(1.0, float(target_shot["end"]) - float(target_shot["start"])),
+                                },
+                                run_async=bool(body.get("run_async", True)),
+                            )
+                        else:
+                            job = backend.job_manager.submit_job(
+                                project_id=pid,
+                                job_type="blender_render",
+                                input_parameters={
+                                    "mode": "preview",
+                                    "scene_id": target_scene,
+                                    "backend": body.get("backend", "auto"),
+                                    "keyframes_only": True,
+                                },
+                                run_async=bool(body.get("run_async", True)),
+                            )
+                        return self._send(backend.serialize_job(job), 202)
+                    if rest.endswith("/assets"):
+                        pid = rest[: -len("/assets")].strip("/")
+                        project.resolve_project_dir(backend.projects_root, pid)
+                        reg = project.get_project_asset_registry(backend.projects_root)
+                        asset, is_dup = reg.register_asset(
+                            asset_type=body.get("asset_type", "character_reference"),
+                            name=body["name"],
+                            asset_id=body.get("asset_id"),
+                            description=body.get("description", ""),
+                            source_path=body.get("source_path"),
+                            tags=list({f"project:{pid}", *(body.get("tags") or [])}),
+                            source="studio_ui",
+                            allow_new_version=True,
+                        )
+                        return self._send({"asset": asdict(asset), "duplicate": is_dup}, 201)
                     if rest.endswith("/final"):
                         pid = rest[: -len("/final")].strip("/")
                         job = backend.job_manager.submit_job(
@@ -425,6 +648,120 @@ def make_handler(backend: StudioBackend):
             except project.RevisionConflictError as exc:
                 return self._send({"error": str(exc)}, 409)
             except (project.ProjectError, FilmFormatError, JobError, ValueError, KeyError) as exc:
+                return self._send({"error": str(exc)}, 400)
+
+        def do_PUT(self) -> None:
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            try:
+                if path.startswith("/api/") and not self._is_authorized(parsed.query):
+                    return self._send({"error": "Unauthorized", "code": "UNAUTHORIZED"}, 401)
+                body = self._read_json()
+                if path.startswith("/api/projects/"):
+                    rest = path[len("/api/projects/") :]
+                    if rest.endswith("/script"):
+                        pid = rest[: -len("/script")].strip("/")
+                        return self._send(
+                            project.save_script(
+                                backend.projects_root,
+                                pid,
+                                body.get("script", ""),
+                                expected_revision=body.get("expected_revision"),
+                            )
+                        )
+                    if rest.endswith("/analysis"):
+                        pid = rest[: -len("/analysis")].strip("/")
+                        return self._send(
+                            {"project_id": pid, "analysis": project.save_analysis(backend.projects_root, pid, body)}
+                        )
+                    if rest.endswith("/cast"):
+                        pid = rest[: -len("/cast")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        reg = project.get_project_asset_registry(backend.projects_root)
+                        char_ov: dict[str, Any] = {}
+                        for ch in body.get("characters", []):
+                            refs = list(ch.get("reference_asset_ids") or [])
+                            for aid in refs:
+                                reg.get_asset(aid)
+                            char_ov[ch["id"]] = {
+                                "name": ch.get("name", ch["id"]),
+                                "description": ch.get("description", ""),
+                                "reference_asset_ids": refs,
+                            }
+                        scene_ov = {
+                            sc["id"]: {"name": sc.get("name", sc["id"]), "description": sc.get("description", "")}
+                            for sc in body.get("scenes", [])
+                        }
+                        meta = project.get_project_meta(backend.projects_root, pid)
+                        meta["cast_overrides"] = {
+                            "characters": char_ov,
+                            "scenes": scene_ov,
+                            "confirmed": bool(body.get("confirmed", False)),
+                        }
+                        meta["updated_at"] = project._utc_now()
+                        project._write_meta(pdir, meta)
+                        return self._send({"project_id": pid, "saved": True, "confirmed": meta["cast_overrides"]["confirmed"]})
+                return self._send({"error": "Not found"}, 404)
+            except project.RevisionConflictError as exc:
+                return self._send({"error": str(exc)}, 409)
+            except (project.ProjectError, FilmFormatError, JobError, ValueError, KeyError) as exc:
+                return self._send({"error": str(exc)}, 400)
+
+        def do_PATCH(self) -> None:
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            try:
+                if path.startswith("/api/") and not self._is_authorized(parsed.query):
+                    return self._send({"error": "Unauthorized", "code": "UNAUTHORIZED"}, 401)
+                body = self._read_json()
+                if path.startswith("/api/projects/"):
+                    rest = path[len("/api/projects/") :]
+                    if "/shots/" in rest:
+                        pid, sid = rest.split("/shots/", 1)
+                        pid, sid = pid.strip("/"), sid.strip("/")
+                        doc = mcp_server.get_film(pid)
+                        film = doc["film"]
+                        found = False
+                        for sc in film.get("scenes", []):
+                            for sh in sc.get("shots", []):
+                                if sh["id"] == sid:
+                                    for k in ("description", "production_status", "production_mode", "actors", "story_beat", "camera"):
+                                        if k in body:
+                                            sh[k] = body[k]
+                                    found = True
+                        if not found:
+                            raise FilmFormatError(f"Shot '{sid}' not found.")
+                        saved = project.save_film(backend.projects_root, pid, film, expected_revision=body.get("expected_revision"))
+                        return self._send({"project_id": pid, "shot_id": sid, "revision": saved["revision"]})
+                    pid = rest.strip("/")
+                    if pid:
+                        return self._send(
+                            project.update_project_meta(
+                                backend.projects_root,
+                                pid,
+                                title=body.get("title"),
+                                description=body.get("description"),
+                                expected_revision=body.get("expected_revision"),
+                            )
+                        )
+                return self._send({"error": "Not found"}, 404)
+            except project.RevisionConflictError as exc:
+                return self._send({"error": str(exc)}, 409)
+            except (project.ProjectError, FilmFormatError, JobError, ValueError, KeyError) as exc:
+                return self._send({"error": str(exc)}, 400)
+
+        def do_DELETE(self) -> None:
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            try:
+                if path.startswith("/api/") and not self._is_authorized(parsed.query):
+                    return self._send({"error": "Unauthorized", "code": "UNAUTHORIZED"}, 401)
+                if path.startswith("/api/projects/"):
+                    pid = path[len("/api/projects/") :].strip("/")
+                    if pid and "/" not in pid:
+                        return self._send(project.delete_project(backend.projects_root, pid))
+                return self._send({"error": "Not found"}, 404)
+            except project.ProjectError as exc:
                 return self._send({"error": str(exc)}, 400)
 
     return Handler

@@ -17,6 +17,7 @@ JOB_TYPES: tuple[str, ...] = (
     "continuity_review",
     "media_processing",
     "film_assembly",
+    "script_analysis",
 )
 
 JOB_STATES: tuple[str, ...] = (

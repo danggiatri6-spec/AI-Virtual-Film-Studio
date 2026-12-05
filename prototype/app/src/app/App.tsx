@@ -1,8 +1,11 @@
 import { useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Layout } from "../components/Layout";
+import { CastAndScenePage } from "../pages/CastAndScenePage";
 import { MyWorksPage } from "../pages/MyWorksPage";
-import { CastAndScenePage, ScriptPage, SettingsPage, ShotsAndFilmPage } from "../pages/WorkspacePages";
+import { ScriptPage } from "../pages/ScriptPage";
+import { ShotsAndFilmPage } from "../pages/ShotsAndFilmPage";
+import { SettingsPage } from "../pages/WorkspacePages";
 import { useStudioStore } from "../stores/studioStore";
 
 const queryClient = new QueryClient({

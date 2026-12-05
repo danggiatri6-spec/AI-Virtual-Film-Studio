@@ -7,8 +7,10 @@ optimistic concurrency control (`revision`).
 from __future__ import annotations
 
 import copy
+from datetime import datetime, timezone
 import json
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -173,38 +175,68 @@ def create_project(
     return pdir
 
 
-def list_projects(projects_root: str | Path) -> list[dict[str, Any]]:
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _read_meta(pdir: Path) -> dict[str, Any]:
+    mfile = pdir / "project_meta.json"
+    if mfile.is_file():
+        return json.loads(mfile.read_text(encoding="utf-8"))
+    return {}
+
+
+def _write_meta(pdir: Path, meta: dict[str, Any]) -> dict[str, Any]:
+    mfile = pdir / "project_meta.json"
+    mfile.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    return meta
+
+
+def list_projects(projects_root: str | Path, *, query: str | None = None) -> list[dict[str, Any]]:
     """List standalone films and series under projects_root."""
     root = Path(projects_root).resolve()
     if not root.exists():
         return []
+    q = (query or "").strip().lower()
     out: list[dict[str, Any]] = []
     for entry in sorted(root.iterdir(), key=lambda p: p.name):
         if not entry.is_dir():
             continue
+        meta = _read_meta(entry)
         if (entry / "series.json").is_file():
             sdoc = json.loads((entry / "series.json").read_text(encoding="utf-8"))
             eps = list_episodes(root, entry.name)
-            out.append(
-                {
-                    "id": entry.name,
-                    "kind": "series",
-                    "title": sdoc.get("title", entry.name),
-                    "revision": sdoc.get("revision", 1),
-                    "episode_count": len(eps),
-                }
-            )
+            updated = meta.get("updated_at") or datetime.fromtimestamp(
+                (entry / "series.json").stat().st_mtime, tz=timezone.utc
+            ).replace(microsecond=0).isoformat()
+            item = {
+                "id": entry.name,
+                "kind": "series",
+                "title": sdoc.get("title", entry.name),
+                "description": meta.get("description", ""),
+                "revision": sdoc.get("revision", 1),
+                "episode_count": len(eps),
+                "updated_at": updated,
+            }
         elif (entry / "film.json").is_file():
             fdoc = json.loads((entry / "film.json").read_text(encoding="utf-8"))
-            out.append(
-                {
-                    "id": entry.name,
-                    "kind": "film",
-                    "title": fdoc.get("title", entry.name),
-                    "revision": fdoc.get("revision", 1),
-                    "scenes": len(fdoc.get("scenes", [])),
-                }
-            )
+            updated = meta.get("updated_at") or datetime.fromtimestamp(
+                (entry / "film.json").stat().st_mtime, tz=timezone.utc
+            ).replace(microsecond=0).isoformat()
+            item = {
+                "id": entry.name,
+                "kind": "film",
+                "title": fdoc.get("title", entry.name),
+                "description": meta.get("description", ""),
+                "revision": fdoc.get("revision", 1),
+                "scenes": len(fdoc.get("scenes", [])),
+                "updated_at": updated,
+            }
+        else:
+            continue
+        if q and q not in item["id"].lower() and q not in item["title"].lower() and q not in item["description"].lower():
+            continue
+        out.append(item)
     return out
 
 
@@ -324,4 +356,126 @@ def save_film(
     new_rev = current_rev + 1
     to_save["revision"] = new_rev
     ffile.write_text(json.dumps(to_save, indent=2), encoding="utf-8")
+    meta = _read_meta(pdir)
+    meta["updated_at"] = _utc_now()
+    _write_meta(pdir, meta)
     return to_save
+
+
+def get_project_meta(projects_root: str | Path, project_id: str) -> dict[str, Any]:
+    pdir = resolve_project_dir(projects_root, project_id)
+    if not pdir.is_dir():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    return _read_meta(pdir)
+
+
+def update_project_meta(
+    projects_root: str | Path,
+    project_id: str,
+    *,
+    title: str | None = None,
+    description: str | None = None,
+    expected_revision: int | None = None,
+) -> dict[str, Any]:
+    pdir = resolve_project_dir(projects_root, project_id)
+    ffile = pdir / "film.json"
+    if not ffile.is_file():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    fdoc = json.loads(ffile.read_text(encoding="utf-8"))
+    if title is not None and title.strip() and title.strip() != fdoc.get("title"):
+        fdoc["title"] = title.strip()
+        fdoc = save_film(projects_root, project_id, fdoc, expected_revision=expected_revision)
+    elif expected_revision is not None and int(fdoc.get("revision", 1)) != expected_revision:
+        raise RevisionConflictError(
+            f"Revision conflict for '{project_id}': expected {expected_revision}, found {fdoc.get('revision', 1)}."
+        )
+    meta = _read_meta(pdir)
+    if description is not None:
+        meta["description"] = description
+    meta["updated_at"] = _utc_now()
+    _write_meta(pdir, meta)
+    return {
+        "project_id": project_id,
+        "title": fdoc.get("title", project_id),
+        "description": meta.get("description", ""),
+        "revision": int(fdoc.get("revision", 1)),
+        "updated_at": meta["updated_at"],
+    }
+
+
+def delete_project(projects_root: str | Path, project_id: str) -> dict[str, Any]:
+    pdir = resolve_project_dir(projects_root, project_id)
+    if not pdir.exists():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    shutil.rmtree(pdir)
+    return {"deleted": True, "project_id": project_id}
+
+
+def get_script(projects_root: str | Path, project_id: str) -> dict[str, Any]:
+    pdir = resolve_project_dir(projects_root, project_id)
+    if not pdir.is_dir():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    sfile = pdir / "script.txt"
+    meta = _read_meta(pdir)
+    ffile = pdir / "film.json"
+    rev = int(json.loads(ffile.read_text(encoding="utf-8")).get("revision", 1)) if ffile.is_file() else 1
+    return {
+        "project_id": project_id,
+        "script": sfile.read_text(encoding="utf-8") if sfile.is_file() else "",
+        "updated_at": meta.get("script_updated_at"),
+        "revision": rev,
+    }
+
+
+def save_script(
+    projects_root: str | Path,
+    project_id: str,
+    script_text: str,
+    *,
+    expected_revision: int | None = None,
+) -> dict[str, Any]:
+    pdir = resolve_project_dir(projects_root, project_id)
+    ffile = pdir / "film.json"
+    if not ffile.is_file():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    fdoc = json.loads(ffile.read_text(encoding="utf-8"))
+    current_rev = int(fdoc.get("revision", 1))
+    if expected_revision is not None and expected_revision != current_rev:
+        raise RevisionConflictError(
+            f"Revision conflict for '{project_id}': expected {expected_revision}, found {current_rev}."
+        )
+    (pdir / "script.txt").write_text(script_text, encoding="utf-8")
+    now = _utc_now()
+    meta = _read_meta(pdir)
+    meta["script_updated_at"] = now
+    meta["updated_at"] = now
+    _write_meta(pdir, meta)
+    return {
+        "project_id": project_id,
+        "script": script_text,
+        "updated_at": now,
+        "revision": current_rev,
+    }
+
+
+def get_analysis(projects_root: str | Path, project_id: str) -> dict[str, Any] | None:
+    pdir = resolve_project_dir(projects_root, project_id)
+    if not pdir.is_dir():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    afile = pdir / "analysis.json"
+    if not afile.is_file():
+        return None
+    return json.loads(afile.read_text(encoding="utf-8"))
+
+
+def save_analysis(projects_root: str | Path, project_id: str, analysis_doc: dict[str, Any]) -> dict[str, Any]:
+    pdir = resolve_project_dir(projects_root, project_id)
+    if not pdir.is_dir():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    doc = copy.deepcopy(analysis_doc)
+    doc["updated_at"] = _utc_now()
+    (pdir / "analysis.json").write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
+    meta = _read_meta(pdir)
+    meta["updated_at"] = doc["updated_at"]
+    _write_meta(pdir, meta)
+    return doc

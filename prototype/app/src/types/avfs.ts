@@ -26,20 +26,93 @@ export interface RuntimeStatus {
 export interface ProjectSummary {
   id: string;
   title?: string;
+  description?: string;
   kind: "film" | "series" | "episode";
   revision?: number;
+  updated_at?: string;
 }
 
 export interface ProjectDetail {
   project_id: string;
   revision: number;
   title: string;
+  description?: string;
+  updated_at?: string | null;
   fps: number;
   duration: number;
   scene_count: number;
   shot_count: number;
   actor_count: number;
   film: Record<string, unknown>;
+}
+
+export interface ScriptDocument {
+  project_id: string;
+  script: string;
+  updated_at: string | null;
+  revision: number;
+}
+
+export interface AnalysisSegment {
+  segment_id: string;
+  beat_index: number;
+  summary: string;
+  scene_id: string;
+  actors: string[];
+  action_intent: string;
+  emotion: string;
+  shot_intent: string;
+  duration_s: number;
+  dialogue: string | null;
+  reaction_mode: string;
+}
+
+export interface CastCharacter {
+  id: string;
+  name: string;
+  description: string;
+  reference_asset_ids: string[];
+}
+
+export interface CastScene {
+  id: string;
+  name: string;
+  description: string;
+  duration?: number;
+}
+
+export interface ScriptAnalysis {
+  project_id: string;
+  analysis_source: string;
+  confirmed: boolean;
+  updated_at?: string;
+  segments: AnalysisSegment[];
+  characters: CastCharacter[];
+  scenes: CastScene[];
+  character_appearances: { segment_id: string; actors: string[]; relationship: string }[];
+  scene_transitions: { from_scene: string | null; to_scene: string; at_segment: string }[];
+  shot_requirements: { segment_id: string; scene_id: string; actors: string[]; shot_intent: string; duration_s: number }[];
+}
+
+export interface CastResponse {
+  project_id: string;
+  revision: number;
+  characters: CastCharacter[];
+  scenes: CastScene[];
+  project_assets: AssetItem[];
+  confirmed: boolean;
+}
+
+export interface ShotItem {
+  shot_id: string;
+  scene_id: string;
+  start: number;
+  end: number;
+  actors: string[];
+  description: string;
+  story_beat?: string | null;
+  production_mode: string;
+  production_status: string;
 }
 
 export interface JobErrorInfo {

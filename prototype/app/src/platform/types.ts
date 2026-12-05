@@ -1,11 +1,17 @@
 import type {
   AssetItem,
+  CastCharacter,
+  CastResponse,
+  CastScene,
   HealthStatus,
   JobRecord,
   ProjectDetail,
   ProjectSummary,
   RuntimeEnvironment,
   RuntimeStatus,
+  ScriptAnalysis,
+  ScriptDocument,
+  ShotItem,
 } from "../types/avfs";
 
 export interface PlatformAdapter {
@@ -14,9 +20,36 @@ export interface PlatformAdapter {
   init(): Promise<void>;
   getHealth(): Promise<HealthStatus>;
   getRuntimeStatus(): Promise<RuntimeStatus>;
-  listProjects(): Promise<ProjectSummary[]>;
+  listProjects(query?: string): Promise<ProjectSummary[]>;
   createProject(projectId: string, title: string, kind?: "film" | "series"): Promise<ProjectSummary>;
+  updateProject(
+    projectId: string,
+    payload: { title?: string; description?: string; expected_revision?: number }
+  ): Promise<Record<string, unknown>>;
+  deleteProject(projectId: string): Promise<{ deleted: boolean; project_id: string }>;
   getProjectDetail(projectId: string): Promise<ProjectDetail>;
+  getScript(projectId: string): Promise<ScriptDocument>;
+  saveScript(projectId: string, script: string, expectedRevision?: number): Promise<ScriptDocument>;
+  analyzeScript(projectId: string, script?: string): Promise<JobRecord>;
+  getAnalysis(projectId: string): Promise<ScriptAnalysis | null>;
+  saveAnalysis(projectId: string, analysis: ScriptAnalysis): Promise<ScriptAnalysis>;
+  getCast(projectId: string): Promise<CastResponse>;
+  saveCast(
+    projectId: string,
+    payload: { characters: CastCharacter[]; scenes: CastScene[]; confirmed: boolean }
+  ): Promise<{ saved: boolean; confirmed: boolean }>;
+  registerProjectAsset(
+    projectId: string,
+    payload: { name: string; asset_type?: string; description?: string; source_path?: string }
+  ): Promise<{ asset: AssetItem }>;
+  generateShots(projectId: string): Promise<{ project_id: string; revision: number; shots: number }>;
+  listShots(projectId: string): Promise<{ revision: number; shots: ShotItem[] }>;
+  updateShot(
+    projectId: string,
+    shotId: string,
+    payload: { description?: string; production_status?: string; expected_revision?: number }
+  ): Promise<{ project_id: string; shot_id: string; revision: number }>;
+  regenerateShot(projectId: string, shotId: string): Promise<JobRecord>;
   importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>>;
   listAssets(assetType?: string): Promise<AssetItem[]>;
   listJobs(projectId?: string): Promise<JobRecord[]>;

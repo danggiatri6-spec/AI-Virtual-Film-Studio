@@ -1,11 +1,17 @@
 import { CoreApiClient } from "../services/apiClient";
 import type {
   AssetItem,
+  CastCharacter,
+  CastResponse,
+  CastScene,
   HealthStatus,
   JobRecord,
   ProjectDetail,
   ProjectSummary,
   RuntimeStatus,
+  ScriptAnalysis,
+  ScriptDocument,
+  ShotItem,
 } from "../types/avfs";
 import type { PlatformAdapter } from "./types";
 
@@ -40,16 +46,85 @@ export class LocalPlatform implements PlatformAdapter {
     return this.client.getRuntimeStatus();
   }
 
-  listProjects(): Promise<ProjectSummary[]> {
-    return this.client.listProjects();
+  listProjects(query?: string): Promise<ProjectSummary[]> {
+    return this.client.listProjects(query);
   }
 
   createProject(projectId: string, title: string, kind: "film" | "series" = "film"): Promise<ProjectSummary> {
     return this.client.createProject(projectId, title, kind);
   }
 
+  updateProject(
+    projectId: string,
+    payload: { title?: string; description?: string; expected_revision?: number }
+  ): Promise<Record<string, unknown>> {
+    return this.client.updateProject(projectId, payload);
+  }
+
+  deleteProject(projectId: string): Promise<{ deleted: boolean; project_id: string }> {
+    return this.client.deleteProject(projectId);
+  }
+
   getProjectDetail(projectId: string): Promise<ProjectDetail> {
     return this.client.getProjectDetail(projectId);
+  }
+
+  getScript(projectId: string): Promise<ScriptDocument> {
+    return this.client.getScript(projectId);
+  }
+
+  saveScript(projectId: string, script: string, expectedRevision?: number): Promise<ScriptDocument> {
+    return this.client.saveScript(projectId, script, expectedRevision);
+  }
+
+  analyzeScript(projectId: string, script?: string): Promise<JobRecord> {
+    return this.client.analyzeScript(projectId, script);
+  }
+
+  getAnalysis(projectId: string): Promise<ScriptAnalysis | null> {
+    return this.client.getAnalysis(projectId);
+  }
+
+  saveAnalysis(projectId: string, analysis: ScriptAnalysis): Promise<ScriptAnalysis> {
+    return this.client.saveAnalysis(projectId, analysis);
+  }
+
+  getCast(projectId: string): Promise<CastResponse> {
+    return this.client.getCast(projectId);
+  }
+
+  saveCast(
+    projectId: string,
+    payload: { characters: CastCharacter[]; scenes: CastScene[]; confirmed: boolean }
+  ): Promise<{ saved: boolean; confirmed: boolean }> {
+    return this.client.saveCast(projectId, payload);
+  }
+
+  registerProjectAsset(
+    projectId: string,
+    payload: { name: string; asset_type?: string; description?: string; source_path?: string }
+  ): Promise<{ asset: AssetItem }> {
+    return this.client.registerProjectAsset(projectId, payload);
+  }
+
+  generateShots(projectId: string): Promise<{ project_id: string; revision: number; shots: number }> {
+    return this.client.generateShots(projectId);
+  }
+
+  listShots(projectId: string): Promise<{ revision: number; shots: ShotItem[] }> {
+    return this.client.listShots(projectId);
+  }
+
+  updateShot(
+    projectId: string,
+    shotId: string,
+    payload: { description?: string; production_status?: string; expected_revision?: number }
+  ): Promise<{ project_id: string; shot_id: string; revision: number }> {
+    return this.client.updateShot(projectId, shotId, payload);
+  }
+
+  regenerateShot(projectId: string, shotId: string): Promise<JobRecord> {
+    return this.client.regenerateShot(projectId, shotId);
   }
 
   importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>> {

@@ -364,3 +364,45 @@ body {
   font-size: 13px;
   line-height: 1.8;
 }
+
+.avfs-search,
+.avfs-inline-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #0f131a;
+  color: var(--text);
+  font-size: 13px;
+  margin-top: 6px;
+}
+
+.avfs-item-sub {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+  text-align: left;
+}
+
+.avfs-meta-edit {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.avfs-btn-danger {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+
+.avfs-link-btn {
+  background: none;
+  border: none;
+  color: #93c5fd;
+  cursor: pointer;
+  text-decoration: underline;
+  margin-left: 6px;
+}

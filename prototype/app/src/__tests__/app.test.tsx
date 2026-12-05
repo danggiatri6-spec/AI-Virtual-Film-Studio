@@ -4,7 +4,7 @@ import { App } from "../app/App";
 import { CloudPlatform, LocalPlatform } from "../platform";
 import { useStudioStore } from "../stores/studioStore";
 
-describe("AVFS Unified Creative Studio", () => {
+describe("AVFS Unified Creative Studio (MVP-12.1)", () => {
   beforeEach(async () => {
     await useStudioStore.getState().setMode("cloud");
     useStudioStore.getState().setActiveTab("works");
@@ -21,16 +21,16 @@ describe("AVFS Unified Creative Studio", () => {
     });
   });
 
-  it("lists projects, opens project details, and creates a new project in Cloud Mock mode", async () => {
+  it("supports project creation, opening, metadata update, and delete confirmation", async () => {
     render(<App />);
     const demoBtn = await screen.findByRole("button", { name: /云端示例短剧：重逢/ });
     fireEvent.click(demoBtn);
 
     await waitFor(() => {
       expect(screen.getByText(/版本 rev 1/)).toBeInTheDocument();
-      expect(screen.getByText(/任务进度/)).toBeInTheDocument();
     });
 
+    // Create project
     fireEvent.click(screen.getByRole("button", { name: "+ 新建作品" }));
     fireEvent.change(screen.getByPlaceholderText("例如：雨夜重逢"), { target: { value: "测试短剧" } });
     fireEvent.change(screen.getByPlaceholderText("自动生成，如 rainy_reunion"), { target: { value: "test_drama" } });
@@ -39,11 +39,44 @@ describe("AVFS Unified Creative Studio", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /测试短剧/ })).toBeInTheDocument();
     });
+
+    // Delete with confirmation
+    fireEvent.click(screen.getByRole("button", { name: "删除" }));
+    expect(screen.getByRole("dialog", { name: "确认删除作品" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /测试短剧/ })).not.toBeInTheDocument();
+    });
   });
 
-  it("switches between LocalPlatform and CloudPlatform cleanly via Settings", async () => {
+  it("navigates through Script, Cast, and Shots workflow pages", async () => {
+    render(<App />);
+    const demoBtn = await screen.findByRole("button", { name: /云端示例短剧：重逢/ });
+    fireEvent.click(demoBtn);
+
+    // Go to Script page
+    fireEvent.click(screen.getByRole("button", { name: "剧本创作" }));
+    const textarea = await screen.findByPlaceholderText(/Maya sits on the sofa/);
+    fireEvent.change(textarea, { target: { value: "Maya sits on the sofa." } });
+    fireEvent.click(screen.getByRole("button", { name: "手动保存" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("script-save-status")).toHaveTextContent("已保存");
+    });
+
+    // Go to Cast & Scene page
+    fireEvent.click(screen.getByRole("button", { name: "角色与场景" }));
+    expect(await screen.findByRole("button", { name: "确认角色与场景" })).toBeInTheDocument();
+
+    // Go to Shots & Film page
+    fireEvent.click(screen.getByRole("button", { name: "镜头与成片" }));
+    expect(await screen.findByRole("button", { name: "从剧本生成镜头" })).toBeInTheDocument();
+  });
+
+  it("switches between LocalPlatform and CloudPlatform cleanly", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    fireEvent.click(screen.getByText("高级设置与运行时状态"));
     expect(await screen.findByText(/Mock API，尚未连接真实云端/)).toBeInTheDocument();
 
     const cloud = new CloudPlatform();

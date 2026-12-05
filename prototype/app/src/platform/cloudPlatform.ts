@@ -1,27 +1,41 @@
 import { CoreApiClient } from "../services/apiClient";
 import type {
   AssetItem,
+  CastCharacter,
+  CastResponse,
+  CastScene,
   HealthStatus,
   JobRecord,
   ProjectDetail,
   ProjectSummary,
   RuntimeStatus,
+  ScriptAnalysis,
+  ScriptDocument,
+  ShotItem,
 } from "../types/avfs";
 import type { PlatformAdapter } from "./types";
 
 /**
  * CloudPlatform adapter:
- * - When `cloudBaseUrl` is configured, communicates with the Cloud AVFS HTTPS API.
- * - In Phase 1 (when no live cloud endpoint is provided), runs a deterministic Mock Cloud API
- *   to verify UI switching and interface contracts without claiming live cloud deployment.
+ * - Connects to Cloud AVFS HTTPS API when `cloudBaseUrl` is configured.
+ * - Uses deterministic Mock data in Phase 1 when no live cloud endpoint is provided.
  */
 export class CloudPlatform implements PlatformAdapter {
   readonly mode = "cloud" as const;
   readonly isMock: boolean;
   private client: CoreApiClient | null;
   private mockProjects: ProjectSummary[] = [
-    { id: "cloud_demo_short", title: "云端示例短剧：重逢", kind: "film", revision: 1 },
+    {
+      id: "cloud_demo_short",
+      title: "云端示例短剧：重逢",
+      description: "示例项目（Cloud Mock）",
+      kind: "film",
+      revision: 1,
+      updated_at: "2026-12-05T10:00:00Z",
+    },
   ];
+  private mockScripts: Record<string, string> = {};
+  private mockAnalyses: Record<string, ScriptAnalysis> = {};
   private mockJobs: JobRecord[] = [
     {
       job_id: "cloud-job-001",
@@ -47,9 +61,7 @@ export class CloudPlatform implements PlatformAdapter {
     this.client = cloudBaseUrl ? new CoreApiClient(cloudBaseUrl, authToken) : null;
   }
 
-  async init(): Promise<void> {
-    // Cloud mode never touches Electron IPC.
-  }
+  async init(): Promise<void> {}
 
   async getHealth(): Promise<HealthStatus> {
     if (this.client) return this.client.getHealth();
@@ -73,16 +85,43 @@ export class CloudPlatform implements PlatformAdapter {
     };
   }
 
-  async listProjects(): Promise<ProjectSummary[]> {
-    if (this.client) return this.client.listProjects();
-    return [...this.mockProjects];
+  async listProjects(query?: string): Promise<ProjectSummary[]> {
+    if (this.client) return this.client.listProjects(query);
+    const q = (query || "").trim().toLowerCase();
+    return q
+      ? this.mockProjects.filter((p) => p.id.toLowerCase().includes(q) || (p.title || "").toLowerCase().includes(q))
+      : [...this.mockProjects];
   }
 
   async createProject(projectId: string, title: string, kind: "film" | "series" = "film"): Promise<ProjectSummary> {
     if (this.client) return this.client.createProject(projectId, title, kind);
-    const created: ProjectSummary = { id: projectId, title: title || projectId, kind, revision: 1 };
+    const created: ProjectSummary = {
+      id: projectId,
+      title: title || projectId,
+      description: "",
+      kind,
+      revision: 1,
+      updated_at: new Date().toISOString(),
+    };
     this.mockProjects = [created, ...this.mockProjects];
     return created;
+  }
+
+  async updateProject(
+    projectId: string,
+    payload: { title?: string; description?: string; expected_revision?: number }
+  ): Promise<Record<string, unknown>> {
+    if (this.client) return this.client.updateProject(projectId, payload);
+    this.mockProjects = this.mockProjects.map((p) =>
+      p.id === projectId ? { ...p, ...payload, updated_at: new Date().toISOString() } : p
+    );
+    return { project_id: projectId, ...payload };
+  }
+
+  async deleteProject(projectId: string): Promise<{ deleted: boolean; project_id: string }> {
+    if (this.client) return this.client.deleteProject(projectId);
+    this.mockProjects = this.mockProjects.filter((p) => p.id !== projectId);
+    return { deleted: true, project_id: projectId };
   }
 
   async getProjectDetail(projectId: string): Promise<ProjectDetail> {
@@ -92,6 +131,8 @@ export class CloudPlatform implements PlatformAdapter {
       project_id: projectId,
       revision: p?.revision ?? 1,
       title: p?.title ?? projectId,
+      description: p?.description ?? "",
+      updated_at: p?.updated_at ?? null,
       fps: 24,
       duration: 12,
       scene_count: 1,
@@ -99,6 +140,96 @@ export class CloudPlatform implements PlatformAdapter {
       actor_count: 2,
       film: { id: projectId, title: p?.title ?? projectId, scenes: [] },
     };
+  }
+
+  async getScript(projectId: string): Promise<ScriptDocument> {
+    if (this.client) return this.client.getScript(projectId);
+    return { project_id: projectId, script: this.mockScripts[projectId] ?? "", updated_at: null, revision: 1 };
+  }
+
+  async saveScript(projectId: string, script: string, expectedRevision?: number): Promise<ScriptDocument> {
+    if (this.client) return this.client.saveScript(projectId, script, expectedRevision);
+    this.mockScripts[projectId] = script;
+    return { project_id: projectId, script, updated_at: new Date().toISOString(), revision: 1 };
+  }
+
+  async analyzeScript(projectId: string, script?: string): Promise<JobRecord> {
+    if (this.client) return this.client.analyzeScript(projectId, script);
+    const j: JobRecord = {
+      job_id: `cloud-ana-${Date.now()}`,
+      project_id: projectId,
+      episode_id: null,
+      job_type: "script_analysis",
+      status: "succeeded",
+      progress: 1.0,
+      input_revision: 1,
+      input_parameters: {},
+      output_assets: [],
+      error: null,
+      attempt_count: 1,
+      created_at: new Date().toISOString(),
+      started_at: new Date().toISOString(),
+      completed_at: new Date().toISOString(),
+      result: {},
+    };
+    this.mockJobs = [j, ...this.mockJobs];
+    return j;
+  }
+
+  async getAnalysis(projectId: string): Promise<ScriptAnalysis | null> {
+    if (this.client) return this.client.getAnalysis(projectId);
+    return this.mockAnalyses[projectId] ?? null;
+  }
+
+  async saveAnalysis(projectId: string, analysis: ScriptAnalysis): Promise<ScriptAnalysis> {
+    if (this.client) return this.client.saveAnalysis(projectId, analysis);
+    this.mockAnalyses[projectId] = analysis;
+    return analysis;
+  }
+
+  async getCast(projectId: string): Promise<CastResponse> {
+    if (this.client) return this.client.getCast(projectId);
+    return { project_id: projectId, revision: 1, characters: [], scenes: [], project_assets: [], confirmed: false };
+  }
+
+  async saveCast(
+    projectId: string,
+    payload: { characters: CastCharacter[]; scenes: CastScene[]; confirmed: boolean }
+  ): Promise<{ saved: boolean; confirmed: boolean }> {
+    if (this.client) return this.client.saveCast(projectId, payload);
+    return { saved: true, confirmed: payload.confirmed };
+  }
+
+  async registerProjectAsset(
+    projectId: string,
+    payload: { name: string; asset_type?: string; description?: string; source_path?: string }
+  ): Promise<{ asset: AssetItem }> {
+    if (this.client) return this.client.registerProjectAsset(projectId, payload);
+    return { asset: { asset_id: `mock_${Date.now()}`, asset_type: payload.asset_type || "character_reference", name: payload.name } };
+  }
+
+  async generateShots(projectId: string): Promise<{ project_id: string; revision: number; shots: number }> {
+    if (this.client) return this.client.generateShots(projectId);
+    return { project_id: projectId, revision: 2, shots: 1 };
+  }
+
+  async listShots(projectId: string): Promise<{ revision: number; shots: ShotItem[] }> {
+    if (this.client) return this.client.listShots(projectId);
+    return { revision: 1, shots: [] };
+  }
+
+  async updateShot(
+    projectId: string,
+    shotId: string,
+    payload: { description?: string; production_status?: string; expected_revision?: number }
+  ): Promise<{ project_id: string; shot_id: string; revision: number }> {
+    if (this.client) return this.client.updateShot(projectId, shotId, payload);
+    return { project_id: projectId, shot_id: shotId, revision: 2 };
+  }
+
+  async regenerateShot(projectId: string, shotId: string): Promise<JobRecord> {
+    if (this.client) return this.client.regenerateShot(projectId, shotId);
+    return this.submitPreview(projectId);
   }
 
   async importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>> {

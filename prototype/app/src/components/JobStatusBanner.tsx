@@ -21,7 +21,15 @@ export function JobStatusBanner({ job, onRetry, onCancel }: JobStatusBannerProps
   return (
     <div className={`avfs-job-card status-${job.status}`} data-testid={`job-card-${job.job_id}`}>
       <div className="avfs-job-head">
-        <strong>{job.job_type === "blender_render" ? "视频渲染" : job.job_type}</strong>
+        <strong>
+          {job.job_type === "blender_render"
+            ? "视频生成"
+            : job.job_type === "script_analysis"
+            ? "剧本分析"
+            : job.job_type === "ai_video_generation"
+            ? "AI 视频生成"
+            : job.job_type}
+        </strong>
         <span className="avfs-badge">{label}</span>
       </div>
       <div className="avfs-progress-track">

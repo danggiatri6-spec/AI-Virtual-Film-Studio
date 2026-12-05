@@ -1,10 +1,16 @@
 import type {
   AssetItem,
+  CastCharacter,
+  CastResponse,
+  CastScene,
   HealthStatus,
   JobRecord,
   ProjectDetail,
   ProjectSummary,
   RuntimeStatus,
+  ScriptAnalysis,
+  ScriptDocument,
+  ShotItem,
 } from "../types/avfs";
 
 export class ApiError extends Error {
@@ -77,8 +83,9 @@ export class CoreApiClient {
     return this.request<RuntimeStatus>("/api/runtime");
   }
 
-  async listProjects(): Promise<ProjectSummary[]> {
-    const res = await this.request<{ projects: ProjectSummary[] }>("/api/projects");
+  async listProjects(query?: string): Promise<ProjectSummary[]> {
+    const qs = query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+    const res = await this.request<{ projects: ProjectSummary[] }>(`/api/projects${qs}`);
     return res.projects ?? [];
   }
 
@@ -89,8 +96,127 @@ export class CoreApiClient {
     });
   }
 
+  updateProject(
+    projectId: string,
+    payload: { title?: string; description?: string; expected_revision?: number }
+  ): Promise<Record<string, unknown>> {
+    return this.request<Record<string, unknown>>(`/api/projects/${encodeURIComponent(projectId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  deleteProject(projectId: string): Promise<{ deleted: boolean; project_id: string }> {
+    return this.request<{ deleted: boolean; project_id: string }>(`/api/projects/${encodeURIComponent(projectId)}`, {
+      method: "DELETE",
+    });
+  }
+
   getProjectDetail(projectId: string): Promise<ProjectDetail> {
     return this.request<ProjectDetail>(`/api/projects/${encodeURIComponent(projectId)}`);
+  }
+
+  getScript(projectId: string): Promise<ScriptDocument> {
+    return this.request<ScriptDocument>(`/api/projects/${encodeURIComponent(projectId)}/script`);
+  }
+
+  saveScript(projectId: string, script: string, expectedRevision?: number): Promise<ScriptDocument> {
+    return this.request<ScriptDocument>(`/api/projects/${encodeURIComponent(projectId)}/script`, {
+      method: "PUT",
+      body: JSON.stringify({ script, expected_revision: expectedRevision }),
+    });
+  }
+
+  analyzeScript(projectId: string, script?: string): Promise<JobRecord> {
+    return this.request<JobRecord>(`/api/projects/${encodeURIComponent(projectId)}/analyze`, {
+      method: "POST",
+      body: JSON.stringify({ script }),
+    });
+  }
+
+  async getAnalysis(projectId: string): Promise<ScriptAnalysis | null> {
+    const res = await this.request<{ analysis: ScriptAnalysis | null }>(
+      `/api/projects/${encodeURIComponent(projectId)}/analysis`
+    );
+    return res.analysis;
+  }
+
+  async saveAnalysis(projectId: string, analysis: ScriptAnalysis): Promise<ScriptAnalysis> {
+    const res = await this.request<{ analysis: ScriptAnalysis }>(
+      `/api/projects/${encodeURIComponent(projectId)}/analysis`,
+      {
+        method: "PUT",
+        body: JSON.stringify(analysis),
+      }
+    );
+    return res.analysis;
+  }
+
+  getCast(projectId: string): Promise<CastResponse> {
+    return this.request<CastResponse>(`/api/projects/${encodeURIComponent(projectId)}/cast`);
+  }
+
+  saveCast(
+    projectId: string,
+    payload: { characters: CastCharacter[]; scenes: CastScene[]; confirmed: boolean }
+  ): Promise<{ saved: boolean; confirmed: boolean }> {
+    return this.request<{ saved: boolean; confirmed: boolean }>(
+      `/api/projects/${encodeURIComponent(projectId)}/cast`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  registerProjectAsset(
+    projectId: string,
+    payload: { name: string; asset_type?: string; description?: string; source_path?: string }
+  ): Promise<{ asset: AssetItem }> {
+    return this.request<{ asset: AssetItem }>(`/api/projects/${encodeURIComponent(projectId)}/assets`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  generateShots(projectId: string): Promise<{ project_id: string; revision: number; shots: number }> {
+    return this.request<{ project_id: string; revision: number; shots: number }>(
+      `/api/projects/${encodeURIComponent(projectId)}/shots/generate`,
+      {
+        method: "POST",
+        body: "{}",
+      }
+    );
+  }
+
+  async listShots(projectId: string): Promise<{ revision: number; shots: ShotItem[] }> {
+    return this.request<{ revision: number; shots: ShotItem[] }>(
+      `/api/projects/${encodeURIComponent(projectId)}/shots`
+    );
+  }
+
+  updateShot(
+    projectId: string,
+    shotId: string,
+    payload: { description?: string; production_status?: string; expected_revision?: number }
+  ): Promise<{ project_id: string; shot_id: string; revision: number }> {
+    return this.request<{ project_id: string; shot_id: string; revision: number }>(
+      `/api/projects/${encodeURIComponent(projectId)}/shots/${encodeURIComponent(shotId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  regenerateShot(projectId: string, shotId: string): Promise<JobRecord> {
+    return this.request<JobRecord>(
+      `/api/projects/${encodeURIComponent(projectId)}/shots/${encodeURIComponent(shotId)}/regenerate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ backend: "auto" }),
+      }
+    );
   }
 
   importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>> {

@@ -10,8 +10,10 @@ from .continuity import check_continuity
 from .hybrid import render_hybrid_film
 from .jobs import CancelCheck, Job, JobManager, ProgressCallback
 from .media_registry import MediaAssetRegistry
+from .planner import LLMDirectorBackend
 from .render import render_scene
 from .render.blender import render_with_blender
+from .scene_registry import get_scene_definition
 from .video_gen import MockVideoGenerationProvider, VideoGenerationProvider
 
 
@@ -205,8 +207,116 @@ def register_default_executors(
             },
         }
 
+    def exec_script_analysis(job: Job, report_progress: ProgressCallback, is_cancelled: CancelCheck) -> dict[str, Any]:
+        params = job.input_parameters
+        script_info = project.get_script(root, job.project_id)
+        script_text = (params.get("script") if isinstance(params.get("script"), str) else script_info["script"]).strip()
+        if not script_text:
+            raise ValueError("剧本内容不能为空，请先编写或粘贴剧本。")
+        film = project.load_effective_film(root, job.project_id)
+        report_progress(0.25)
+        if is_cancelled():
+            return {"output_assets": []}
+
+        extractor = LLMDirectorBackend(fallback_to_rules=True)
+        plan = extractor.extract_story_plan(
+            script_text,
+            title=film.get("title", job.project_id),
+            fps=int(film.get("fps", 24)),
+        )
+        report_progress(0.75)
+
+        segments = []
+        appearances = []
+        transitions = []
+        shot_reqs = []
+        prev_scene: str | None = None
+        for b in plan.beats:
+            seg_id = f"seg-{b.beat_index + 1:02d}"
+            segments.append(
+                {
+                    "segment_id": seg_id,
+                    "beat_index": b.beat_index,
+                    "summary": b.cause,
+                    "scene_id": b.scene_id,
+                    "actors": list(b.actors),
+                    "action_intent": b.action_intent,
+                    "target_id": b.target_id,
+                    "target_point": b.target_point,
+                    "emotion": b.emotion,
+                    "shot_intent": b.shot_intent,
+                    "duration_s": b.duration_s,
+                    "dialogue": b.dialogue,
+                    "reaction_mode": b.reaction_mode,
+                }
+            )
+            appearances.append(
+                {
+                    "segment_id": seg_id,
+                    "actors": list(b.actors),
+                    "relationship": b.relationship,
+                }
+            )
+            if b.scene_id != prev_scene:
+                transitions.append(
+                    {
+                        "from_scene": prev_scene,
+                        "to_scene": b.scene_id,
+                        "at_segment": seg_id,
+                    }
+                )
+                prev_scene = b.scene_id
+            shot_reqs.append(
+                {
+                    "segment_id": seg_id,
+                    "scene_id": b.scene_id,
+                    "actors": list(b.actors),
+                    "shot_intent": b.shot_intent,
+                    "duration_s": b.duration_s,
+                }
+            )
+
+        scene_def = get_scene_definition(plan.scene_id)
+        characters = [
+            {
+                "id": aid,
+                "name": aid.replace("_", " ").title(),
+                "description": "",
+                "reference_asset_ids": [],
+            }
+            for aid in plan.actors
+        ]
+        scenes = [
+            {
+                "id": plan.scene_id,
+                "name": scene_def.scene_id,
+                "description": f"场景资产：{scene_def.asset_key}",
+            }
+        ]
+        analysis = {
+            "project_id": job.project_id,
+            "analysis_source": plan.planner_source,
+            "confirmed": False,
+            "segments": segments,
+            "characters": characters,
+            "scenes": scenes,
+            "character_appearances": appearances,
+            "scene_transitions": transitions,
+            "shot_requirements": shot_reqs,
+        }
+        saved = project.save_analysis(root, job.project_id, analysis)
+        return {
+            "output_assets": [],
+            "analysis": saved,
+            "executor_metadata": {
+                "provider": plan.planner_source,
+                "duration": sum(b.duration_s for b in plan.beats),
+            },
+        }
+
     manager.register_executor("blender_render", exec_blender_render)
     manager.register_executor("ai_video_generation", exec_ai_video)
     manager.register_executor("continuity_review", exec_continuity_review)
     manager.register_executor("media_processing", exec_media_processing)
     manager.register_executor("film_assembly", exec_film_assembly)
+    manager.register_executor("script_analysis", exec_script_analysis)

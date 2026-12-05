@@ -1,9 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 
-let coreProcess: ChildProcessWithoutNullStreams | null = null;
+let coreProcess: ChildProcess | null = null;
 let coreBaseUrl: string | null = null;
 let coreAuthToken: string | null = null;
 
@@ -64,7 +65,7 @@ function startPythonCore(): Promise<{ baseUrl: string; authToken: string }> {
       }
     }, 15000);
 
-    proc.stdout.on("data", (chunk: Buffer) => {
+    proc.stdout?.on("data", (chunk: Buffer) => {
       const lines = chunk.toString("utf-8").split(/\r?\n/);
       for (const line of lines) {
         if (!line.trim()) continue;
@@ -128,6 +129,28 @@ async function createMainWindow(): Promise<void> {
   } else {
     const distHtml = path.resolve(__dirname, "..", "..", "app", "dist", "index.html");
     await win.loadFile(distHtml);
+  }
+
+  if (process.env.AVFS_SMOKE_TEST === "1") {
+    const bridgeOk = await win.webContents.executeJavaScript(
+      "Boolean(window.avfsDesktop && typeof window.avfsDesktop.getConnectionInfo === 'function')"
+    );
+    const nodeExposed = await win.webContents.executeJavaScript("typeof process !== 'undefined' && Boolean(process?.versions?.node)");
+    const title = await win.webContents.executeJavaScript("document.title");
+    const smokePayload = JSON.stringify({
+      smoke: "ok",
+      baseUrl: coreBaseUrl,
+      hasToken: Boolean(coreAuthToken),
+      bridgeOk,
+      nodeExposed,
+      title,
+    });
+    if (process.env.AVFS_SMOKE_OUT) {
+      fs.writeFileSync(process.env.AVFS_SMOKE_OUT, smokePayload, "utf-8");
+    }
+    console.log(smokePayload);
+    stopPythonCore();
+    app.quit();
   }
 }
 

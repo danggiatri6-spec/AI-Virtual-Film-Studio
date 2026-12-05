@@ -14,11 +14,22 @@ All Local Portable and Cloud Web clients communicate with AVFS Python Core throu
 | --- | --- | --- |
 | `GET` | `/api/health` | Liveness & `auth_required` check |
 | `GET` | `/api/runtime` | Runtime mode, `projects_root`, Blender availability, job counts |
-| `GET` | `/api/projects` | List all projects (`{projects: [...]}`) |
+| `GET` | `/api/projects` | List all projects (`?q=` optional search filter) |
 | `POST` | `/api/projects` | Create project (`project_id`, `title`, `kind`, `fps`) |
-| `GET` | `/api/projects/<pid>` | Project summary (`revision`, `title`, `fps`, `duration`, `scene_count`, `shot_count`, `actor_count`, `film`) |
+| `GET` | `/api/projects/<pid>` | Project summary (`revision`, `title`, `description`, `updated_at`, `fps`, `duration`, `scene_count`, `shot_count`, `actor_count`, `film`) |
+| `PATCH` | `/api/projects/<pid>` | Update `title` / `description` with optional `expected_revision` |
+| `DELETE` | `/api/projects/<pid>` | Delete sandboxed project directory |
 | `GET` | `/api/projects/<pid>/film` | Effective film JSON + `revision` |
-| `POST` | `/api/projects/<pid>/script` | Import & parse screenplay text (`script`, optional `expected_revision`) |
+| `GET` / `PUT` | `/api/projects/<pid>/script` | Read or save raw script text (`script.txt`) with `expected_revision` |
+| `POST` | `/api/projects/<pid>/script` | Save and directly compile screenplay into film |
+| `POST` | `/api/projects/<pid>/analyze` | Submit `script_analysis` job (`LLMDirectorBackend` with `rule_based` fallback) |
+| `GET` / `PUT` | `/api/projects/<pid>/analysis` | Read or save/confirm structured script analysis (`analysis.json`) |
+| `GET` / `PUT` | `/api/projects/<pid>/cast` | Read or save/confirm project characters, scenes, and `UnifiedAssetRegistry` references |
+| `POST` | `/api/projects/<pid>/assets` | Register a project-scoped reference asset in `UnifiedAssetRegistry` |
+| `POST` | `/api/projects/<pid>/shots/generate` | Compile confirmed analysis into traceable `avfs-film` shots |
+| `GET` | `/api/projects/<pid>/shots` | List structured shots (`shot_id`, `scene_id`, `actors`, `description`, `story_beat`, `production_status`) |
+| `PATCH` | `/api/projects/<pid>/shots/<sid>` | Update shot `description`, `production_status`, `actors`, or `camera` |
+| `POST` | `/api/projects/<pid>/shots/<sid>/regenerate` | Submit `blender_render` or `ai_video_generation` job for a single shot |
 | `POST` | `/api/projects/<pid>/preview` | Submit `blender_render` preview job |
 | `POST` | `/api/projects/<pid>/final` | Submit `blender_render` final MP4 job |
 | `POST` | `/api/projects/<pid>/generate` | Submit `ai_video_generation` job |
