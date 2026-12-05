@@ -41,7 +41,7 @@ Callers should block generation when critical references are unresolved. They ma
 
 ## Important implementation boundary
 
-This first increment adds the data contract and unit tests only. It does not yet change existing `ShotIR`, screenplay extraction, Blender execution, AI prompt construction, or persisted project files. Those integrations must be performed incrementally with migration-safe defaults and end-to-end tests.
+This increment adds the data contract, unit tests, and a backwards-compatible `ShotIR.blocking_beats` field. Legacy shots default to an empty list; malformed non-list payloads are rejected. Screenplay extraction, Blender execution, AI prompt construction, API persistence, and visual QA are not yet wired to this field. Those integrations must be performed incrementally with migration-safe defaults and end-to-end tests.
 
 ## Acceptance scenario
 
