@@ -1,0 +1,198 @@
+{
+  "format": "avfs-film",
+  "version": 1,
+  "title": "The Living Room Embrace",
+  "fps": 24,
+  "action_clips": {
+    "idle": {"duration": 2.4, "loop": true},
+    "walk": {"duration": 1.0, "loop": true},
+    "turn": {"duration": 1.0, "loop": false},
+    "look_at": {"duration": 1.0, "loop": false},
+    "reach": {"duration": 1.0, "loop": false},
+    "hug": {"duration": 1.4, "loop": false},
+    "hold_hug": {"duration": 2.0, "loop": true},
+    "release_hug": {"duration": 1.2, "loop": false}
+  },
+  "scenes": [
+    {
+      "id": "living-room-embrace",
+      "duration": 12.0,
+      "set": {"asset": "sets.modern_living_room", "units": "meters", "origin": "room_center"},
+      "props": [
+        {"id": "sofa", "asset": "props.sofa_gray", "transform": {"position": [0, 0, 0.8], "rotation": [0, 0, 0]}},
+        {"id": "coffee-table", "asset": "props.coffee_table_wood", "transform": {"position": [0, 0, -1.1], "rotation": [0, 0, 0]}},
+        {"id": "door", "asset": "props.door_white", "transform": {"position": [2.5, 0, 1.8], "rotation": [0, 90, 0]}}
+      ],
+      "actors": [
+        {
+          "id": "maya",
+          "asset": "actors.female_base",
+          "display_name": "Maya",
+          "action_tracks": [
+            {"clip": "idle", "start": 0.0, "end": 1.6, "blend_out": 0.25, "loop": true},
+            {"clip": "turn", "start": 1.4, "end": 2.9, "blend_in": 0.25, "blend_out": 0.25},
+            {"clip": "look_at", "start": 2.7, "end": 5.2, "blend_in": 0.25, "blend_out": 0.25},
+            {"clip": "walk", "start": 5.0, "end": 6.4, "blend_in": 0.25, "blend_out": 0.25, "loop": true},
+            {"clip": "reach", "start": 5.8, "end": 6.6, "blend_in": 0.25, "blend_out": 0.25},
+            {"clip": "hug", "start": 6.4, "end": 7.8, "blend_in": 0.25, "blend_out": 0.2},
+            {"clip": "hold_hug", "start": 7.6, "end": 9.8, "blend_in": 0.2, "blend_out": 0.25, "loop": true},
+            {"clip": "release_hug", "start": 9.6, "end": 11.0, "blend_in": 0.25, "blend_out": 0.25},
+            {"clip": "idle", "start": 10.8, "end": 12.0, "blend_in": 0.25, "loop": true}
+          ],
+          "keyframes": [
+            {
+              "time": 0.0,
+              "action": "idle",
+              "emotion": "thoughtful",
+              "transform": {"position": [-0.9, 0.0, -0.3], "rotation": [0, 15, 0]}
+            },
+            {
+              "time": 1.5,
+              "action": "turn",
+              "emotion": "attentive",
+              "gaze": {"target": "liam", "weight": 0.9},
+              "transform": {"position": [-0.9, 0.0, -0.3], "rotation": [0, 15, 0]}
+            },
+            {
+              "time": 2.9,
+              "action": "look_at",
+              "emotion": "soft_smile",
+              "gaze": {"target": "liam", "weight": 1.0},
+              "transform": {"position": [-0.9, 0.0, -0.3], "rotation": [0, 90, 0]}
+            },
+            {
+              "time": 5.0,
+              "action": "walk",
+              "emotion": "warm",
+              "gaze": {"target": "liam", "weight": 1.0},
+              "transform": {"position": [-0.9, 0.0, -0.3], "rotation": [0, 90, 0]}
+            },
+            {
+              "time": 6.4,
+              "action": "hug",
+              "emotion": "warm",
+              "gaze": {"target": "liam", "weight": 0.8},
+              "contacts": [{"effector": "both_hands", "target_id": "liam", "weight": 0.85}],
+              "pose": {"head": {"rotation": [4, -14, -8]}},
+              "transform": {"position": [-0.18, 0.0, -0.3], "rotation": [0, 90, 0]}
+            },
+            {
+              "time": 9.6,
+              "action": "release_hug",
+              "emotion": "peaceful",
+              "gaze": {"target": "liam", "weight": 0.9},
+              "transform": {"position": [-0.18, 0.0, -0.3], "rotation": [0, 90, 0]}
+            },
+            {
+              "time": 11.0,
+              "action": "idle",
+              "emotion": "calm",
+              "gaze": {"target": "liam", "weight": 1.0},
+              "transform": {"position": [-0.55, 0.0, -0.3], "rotation": [0, 90, 0]}
+            },
+            {
+              "time": 12.0,
+              "action": "idle",
+              "emotion": "calm",
+              "gaze": {"target": "liam", "weight": 1.0},
+              "transform": {"position": [-0.55, 0.0, -0.3], "rotation": [0, 90, 0]}
+            }
+          ]
+        },
+        {
+          "id": "liam",
+          "asset": "actors.male_base",
+          "display_name": "Liam",
+          "action_tracks": [
+            {"clip": "idle", "start": 0.0, "end": 3.0, "blend_out": 0.25, "loop": true},
+            {"clip": "walk", "start": 2.8, "end": 6.4, "blend_in": 0.25, "blend_out": 0.25, "loop": true},
+            {"clip": "reach", "start": 5.8, "end": 6.6, "blend_in": 0.25, "blend_out": 0.25},
+            {"clip": "hug", "start": 6.4, "end": 7.8, "blend_in": 0.25, "blend_out": 0.2},
+            {"clip": "hold_hug", "start": 7.6, "end": 9.8, "blend_in": 0.2, "blend_out": 0.25, "loop": true},
+            {"clip": "release_hug", "start": 9.6, "end": 11.0, "blend_in": 0.25, "blend_out": 0.25},
+            {"clip": "idle", "start": 10.8, "end": 12.0, "blend_in": 0.25, "loop": true}
+          ],
+          "keyframes": [
+            {
+              "time": 0.0,
+              "action": "idle",
+              "emotion": "nervous",
+              "gaze": {"target": "maya", "weight": 0.8},
+              "transform": {"position": [1.1, 0.0, -0.3], "rotation": [0, -90, 0]}
+            },
+            {
+              "time": 2.8,
+              "action": "walk",
+              "emotion": "hopeful",
+              "gaze": {"target": "maya", "weight": 1.0},
+              "transform": {"position": [1.1, 0.0, -0.3], "rotation": [0, -90, 0]}
+            },
+            {
+              "time": 5.2,
+              "action": "walk",
+              "emotion": "warm",
+              "gaze": {"target": "maya", "weight": 1.0},
+              "transform": {"position": [0.35, 0.0, -0.3], "rotation": [0, -90, 0]}
+            },
+            {
+              "time": 6.4,
+              "action": "hug",
+              "emotion": "warm",
+              "gaze": {"target": "maya", "weight": 0.8},
+              "contacts": [{"effector": "both_hands", "target_id": "maya", "weight": 0.85}],
+              "pose": {"head": {"rotation": [4, -14, -8]}},
+              "transform": {"position": [0.18, 0.0, -0.3], "rotation": [0, -90, 0]}
+            },
+            {
+              "time": 9.6,
+              "action": "release_hug",
+              "emotion": "peaceful",
+              "gaze": {"target": "maya", "weight": 0.9},
+              "transform": {"position": [0.18, 0.0, -0.3], "rotation": [0, -90, 0]}
+            },
+            {
+              "time": 11.0,
+              "action": "idle",
+              "emotion": "calm",
+              "gaze": {"target": "maya", "weight": 1.0},
+              "transform": {"position": [0.55, 0.0, -0.3], "rotation": [0, -90, 0]}
+            },
+            {
+              "time": 12.0,
+              "action": "idle",
+              "emotion": "calm",
+              "gaze": {"target": "maya", "weight": 1.0},
+              "transform": {"position": [0.55, 0.0, -0.3], "rotation": [0, -90, 0]}
+            }
+          ]
+        }
+      ],
+      "shots": [
+        {
+          "id": "wide-living-room",
+          "start": 0.0,
+          "end": 3.5,
+          "camera": {"position": [0.0, 1.85, -4.4], "target": [0.0, 1.0, -0.2], "lens_mm": 35}
+        },
+        {
+          "id": "medium-approach",
+          "start": 3.5,
+          "end": 6.4,
+          "camera": {"position": [0.2, 1.55, -2.7], "target": [0.0, 1.15, -0.3], "lens_mm": 50}
+        },
+        {
+          "id": "close-embrace",
+          "start": 6.4,
+          "end": 10.0,
+          "camera": {"position": [0.0, 1.50, -1.85], "target": [0.0, 1.25, -0.3], "lens_mm": 75}
+        },
+        {
+          "id": "two-shot-release",
+          "start": 10.0,
+          "end": 12.0,
+          "camera": {"position": [0.0, 1.65, -3.0], "target": [0.0, 1.10, -0.3], "lens_mm": 45}
+        }
+      ]
+    }
+  ]
+}

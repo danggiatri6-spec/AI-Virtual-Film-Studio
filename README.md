@@ -38,10 +38,10 @@ cd prototype
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e .[dev]
-avfs validate examples\living_room_scene.json
-avfs sample examples\living_room_scene.json --actor maya --time 2.5
-avfs render examples\living_room_scene.json --output .\out_frames --fps 10
-avfs export-protocol examples\living_room_scene.json
+avfs validate examples\living_room_embrace.json
+avfs sample examples\living_room_embrace.json --actor maya --time 2.5
+avfs render examples\living_room_embrace.json --output .\out_frames --backend blender --fps 24 --width 1280 --height 720 --mp4 .\out_frames\living_room_embrace.mp4
+avfs export-protocol examples\living_room_embrace.json
 pytest
 ```
 
@@ -84,7 +84,7 @@ Optional actor-execution adapters: SL, then UVW
 - [x] MVP-02: reusable asset library and action clip registry
 - [x] MVP-03: deterministic greybox preview renderer (built-in software 3D + optional Blender `bpy` adapter)
 - [x] MVP-04: pose tracks, contact targets, gaze, quaternion SLERP, and camera tracks
-- [ ] MVP-05: screenplay-to-performance plan using AI
+- [x] MVP-05: procedural 3D humanoid Armature, 10-action clip library (`idle`, `walk`, `turn`, `look_at`, `sit`, `stand_up`, `reach`, `hug`, `hold_hug`, `release_hug`), gaze/contacts/pose evaluation, and 24 FPS 1280×720 MP4 + PNG rendering
 - [ ] MVP-06: optional SL adapter (protocol export bridge implemented via `avfs export-protocol`)
 - [ ] MVP-07: UVW adapter when its interface is available
 

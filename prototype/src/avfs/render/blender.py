@@ -1,4 +1,4 @@
-"""Optional Blender (bpy) renderer adapter for AVFS."""
+"""Optional Blender (bpy) renderer adapter with procedural humanoid Armature and MP4 export."""
 from __future__ import annotations
 
 import json
@@ -34,7 +34,6 @@ def find_blender(explicit_path: str | None = None) -> str | None:
     if which:
         candidates.append(which)
 
-    # Common Windows install drives
     for drive in ("C", "D", "E", "F"):
         bf_root = Path(f"{drive}:/Program Files/Blender Foundation")
         if bf_root.exists():
@@ -57,8 +56,9 @@ def generate_blender_script(
     width: int = 1280,
     height: int = 720,
     fps: float | None = None,
+    mp4_path: str | Path | None = None,
 ) -> str:
-    """Generate a self-contained Blender Python (bpy) script for deterministic greybox rendering."""
+    """Generate a self-contained Blender Python (bpy) script with procedural humanoid Armatures."""
     scenes = film["scenes"]
     if scene_id is not None:
         scenes = [s for s in scenes if s["id"] == scene_id]
@@ -91,6 +91,7 @@ def generate_blender_script(
 
     payload = {
         "output_dir": str(Path(output_dir).resolve()),
+        "mp4_path": str(Path(mp4_path).resolve()) if mp4_path else None,
         "fps": int(round(render_fps)),
         "width": width,
         "height": height,
@@ -99,11 +100,11 @@ def generate_blender_script(
         "actor_specs": actor_specs,
     }
 
-    return f'''"""Auto-generated deterministic Blender script for AVFS."""
+    return f'''"""Auto-generated deterministic Blender script for AVFS (procedural humanoid + Armature)."""
 import json
 import math
 import bpy
-from mathutils import Euler, Quaternion, Vector
+from mathutils import Euler, Vector
 
 DATA = json.loads({json.dumps(json.dumps(payload))})
 
@@ -112,9 +113,22 @@ def to_blender_pos(pos):
     return (pos[0], -pos[2], pos[1])
 
 def to_blender_rot_euler(rot_deg):
-    # Map AVFS Y-up Euler (rx, ry, rz) to Blender Z-up Euler
     rx, ry, rz = (math.radians(a) for a in rot_deg)
     return Euler((rx, -rz, ry), "XYZ")
+
+DOWNWARD_BONES = {{
+    "upper_arm_l", "forearm_l", "hand_l",
+    "upper_arm_r", "forearm_r", "hand_r",
+    "thigh_l", "shin_l", "foot_l",
+    "thigh_r", "shin_r", "foot_r",
+}}
+
+def bone_euler(bone_name, rot_deg):
+    rx, ry, rz = (math.radians(a) for a in rot_deg)
+    if bone_name in DOWNWARD_BONES:
+        # Downward bones have +Y pointing -Z_world, so negate X/Y to match AVFS pitch/yaw
+        return Euler((-rx, -ry, rz), "XYZ")
+    return Euler((rx, ry, rz), "XYZ")
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -134,7 +148,7 @@ floor = bpy.context.active_object
 floor.name = "set_floor"
 floor.color = (0.78, 0.77, 0.74, 1.0)
 
-# Props
+# Props (fixed across shots)
 for prop in DATA["frames"][0]["props"]:
     spec = DATA["prop_specs"][prop["id"]]
     w, h, d = spec["dimensions"]
@@ -148,38 +162,97 @@ for prop in DATA["frames"][0]["props"]:
     c = spec["color"]
     obj.color = (c[0], c[1], c[2], 1.0)
 
-# Actors (root empty + body + head + facing visor)
-actor_roots = {{}}
-for actor in DATA["frames"][0]["actors"]:
-    spec = DATA["actor_specs"][actor["id"]]
-    w, h, d = spec["dimensions"]
+def attach_part(arm_obj, bone_name, kind, name, loc_local, scale_xyz, color_rgba):
+    if kind == "sphere":
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.5, location=(0, 0, 0))
+    else:
+        bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.5, depth=1.0, location=(0, 0, 0))
+    part = bpy.context.active_object
+    part.name = name
+    part.scale = scale_xyz
+    part.color = color_rgba
+    part.parent = arm_obj
+    part.parent_type = "BONE"
+    part.parent_bone = bone_name
+    part.location = loc_local
+    if kind == "cylinder":
+        # Align cylinder Z-axis with Blender bone Y-axis
+        part.rotation_euler = (math.pi * 0.5, 0.0, 0.0)
+    return part
+
+def build_humanoid(actor_id, spec):
+    _, h, _ = spec["dimensions"]
+    s = h / 1.72
     c = spec["color"]
+    skin = (0.88, 0.74, 0.65, 1.0)
+    cloth = (c[0], c[1], c[2], 1.0)
+    pants = (max(0.05, c[0] * 0.55), max(0.05, c[1] * 0.55), max(0.05, c[2] * 0.65), 1.0)
+    shoe = (0.18, 0.18, 0.20, 1.0)
+    hair = (0.18, 0.14, 0.12, 1.0)
 
-    root = bpy.data.objects.new(f"actor_{{actor['id']}}", None)
-    scene.collection.objects.link(root)
+    arm_data = bpy.data.armatures.new(f"rig_{{actor_id}}")
+    arm_obj = bpy.data.objects.new(f"actor_{{actor_id}}", arm_data)
+    scene.collection.objects.link(arm_obj)
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="EDIT")
 
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, h * 0.42))
-    body = bpy.context.active_object
-    body.name = f"actor_{{actor['id']}}_body"
-    body.scale = (w * 0.85, d * 0.85, h * 0.78)
-    body.color = (c[0], c[1], c[2], 1.0)
-    body.parent = root
+    eb = arm_data.edit_bones
+    def add_bone(name, head, tail, parent=None):
+        b = eb.new(name)
+        b.head = Vector((head[0] * s, head[1] * s, head[2] * s))
+        b.tail = Vector((tail[0] * s, tail[1] * s, tail[2] * s))
+        b.roll = 0.0
+        if parent is not None:
+            b.parent = parent
+        return b
 
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, h * 0.90))
-    head = bpy.context.active_object
-    head.name = f"actor_{{actor['id']}}_head"
-    head.scale = (w * 0.45, d * 0.55, h * 0.18)
-    head.color = (min(1.0, c[0] + 0.12), min(1.0, c[1] + 0.12), min(1.0, c[2] + 0.12), 1.0)
-    head.parent = root
+    pelvis = add_bone("pelvis", (0, 0, 0.90), (0, 0, 1.02))
+    spine = add_bone("spine", (0, 0, 1.02), (0, 0, 1.22), pelvis)
+    chest = add_bone("chest", (0, 0, 1.22), (0, 0, 1.44), spine)
+    neck = add_bone("neck", (0, 0, 1.44), (0, 0, 1.54), chest)
+    head = add_bone("head", (0, 0, 1.54), (0, 0, 1.74), neck)
 
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -d * 0.30, h * 0.91))
-    visor = bpy.context.active_object
-    visor.name = f"actor_{{actor['id']}}_visor"
-    visor.scale = (w * 0.28, d * 0.14, h * 0.06)
-    visor.color = (0.96, 0.92, 0.50, 1.0)
-    visor.parent = root
+    sh_l = add_bone("shoulder_l", (0.06, 0, 1.40), (0.19, 0, 1.40), chest)
+    ua_l = add_bone("upper_arm_l", (0.19, 0, 1.40), (0.19, 0, 1.12), sh_l)
+    fa_l = add_bone("forearm_l", (0.19, 0, 1.12), (0.19, 0, 0.86), ua_l)
+    add_bone("hand_l", (0.19, 0, 0.86), (0.19, 0, 0.74), fa_l)
 
-    actor_roots[actor["id"]] = root
+    sh_r = add_bone("shoulder_r", (-0.06, 0, 1.40), (-0.19, 0, 1.40), chest)
+    ua_r = add_bone("upper_arm_r", (-0.19, 0, 1.40), (-0.19, 0, 1.12), sh_r)
+    fa_r = add_bone("forearm_r", (-0.19, 0, 1.12), (-0.19, 0, 0.86), ua_r)
+    add_bone("hand_r", (-0.19, 0, 0.86), (-0.19, 0, 0.74), fa_r)
+
+    th_l = add_bone("thigh_l", (0.10, 0, 0.90), (0.10, 0, 0.48), pelvis)
+    sn_l = add_bone("shin_l", (0.10, 0, 0.48), (0.10, 0, 0.08), th_l)
+    add_bone("foot_l", (0.10, 0, 0.08), (0.10, -0.14, 0.02), sn_l)
+
+    th_r = add_bone("thigh_r", (-0.10, 0, 0.90), (-0.10, 0, 0.48), pelvis)
+    sn_r = add_bone("shin_r", (-0.10, 0, 0.48), (-0.10, 0, 0.08), th_r)
+    add_bone("foot_r", (-0.10, 0, 0.08), (-0.10, -0.14, 0.02), sn_r)
+
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    # Procedural humanoid body segments attached to bones
+    attach_part(arm_obj, "pelvis", "cylinder", f"{{actor_id}}_pelvis", (0, -0.06 * s, 0), (0.28 * s, 0.19 * s, 0.16 * s), pants)
+    attach_part(arm_obj, "spine", "cylinder", f"{{actor_id}}_spine", (0, -0.10 * s, 0), (0.26 * s, 0.18 * s, 0.22 * s), cloth)
+    attach_part(arm_obj, "chest", "cylinder", f"{{actor_id}}_chest", (0, -0.11 * s, 0), (0.32 * s, 0.21 * s, 0.24 * s), cloth)
+    attach_part(arm_obj, "neck", "cylinder", f"{{actor_id}}_neck", (0, -0.05 * s, 0), (0.10 * s, 0.10 * s, 0.12 * s), skin)
+    attach_part(arm_obj, "head", "sphere", f"{{actor_id}}_head", (0, -0.10 * s, 0), (0.19 * s, 0.21 * s, 0.22 * s), skin)
+    attach_part(arm_obj, "head", "sphere", f"{{actor_id}}_hair", (0, -0.06 * s, 0.02 * s), (0.20 * s, 0.22 * s, 0.17 * s), hair)
+
+    for side in ("l", "r"):
+        attach_part(arm_obj, f"upper_arm_{{side}}", "cylinder", f"{{actor_id}}_ua_{{side}}", (0, -0.14 * s, 0), (0.095 * s, 0.095 * s, 0.28 * s), cloth)
+        attach_part(arm_obj, f"forearm_{{side}}", "cylinder", f"{{actor_id}}_fa_{{side}}", (0, -0.13 * s, 0), (0.08 * s, 0.08 * s, 0.26 * s), skin)
+        attach_part(arm_obj, f"hand_{{side}}", "sphere", f"{{actor_id}}_hand_{{side}}", (0, -0.06 * s, 0), (0.075 * s, 0.055 * s, 0.12 * s), skin)
+        attach_part(arm_obj, f"thigh_{{side}}", "cylinder", f"{{actor_id}}_thigh_{{side}}", (0, -0.21 * s, 0), (0.14 * s, 0.14 * s, 0.42 * s), pants)
+        attach_part(arm_obj, f"shin_{{side}}", "cylinder", f"{{actor_id}}_shin_{{side}}", (0, -0.20 * s, 0), (0.11 * s, 0.11 * s, 0.40 * s), pants)
+        attach_part(arm_obj, f"foot_{{side}}", "sphere", f"{{actor_id}}_foot_{{side}}", (0, -0.07 * s, 0), (0.095 * s, 0.20 * s, 0.08 * s), shoe)
+
+    return arm_obj
+
+actor_rigs = {{}}
+for actor in DATA["frames"][0]["actors"]:
+    actor_rigs[actor["id"]] = build_humanoid(actor["id"], DATA["actor_specs"][actor["id"]])
 
 # Camera
 cam_data = bpy.data.cameras.new("AVFSCamera")
@@ -189,16 +262,27 @@ scene.camera = cam_obj
 
 for idx, frame in enumerate(DATA["frames"]):
     for actor in frame["actors"]:
-        root = actor_roots[actor["id"]]
+        rig = actor_rigs[actor["id"]]
         pos = actor["transform"]["position"]
         rot = actor["transform"]["rotation"]
         scl = actor["transform"]["scale"]
-        root.location = to_blender_pos(pos)
-        root.rotation_euler = to_blender_rot_euler(rot)
-        root.scale = (scl[0], scl[2], scl[1])
-        root.keyframe_insert(data_path="location", frame=idx)
-        root.keyframe_insert(data_path="rotation_euler", frame=idx)
-        root.keyframe_insert(data_path="scale", frame=idx)
+        rig.location = to_blender_pos(pos)
+        rig.rotation_euler = to_blender_rot_euler(rot)
+        rig.scale = (scl[0], scl[2], scl[1])
+        rig.keyframe_insert(data_path="location", frame=idx)
+        rig.keyframe_insert(data_path="rotation_euler", frame=idx)
+        rig.keyframe_insert(data_path="scale", frame=idx)
+
+        final_pose = actor.get("final_pose", {{}})
+        for bname, pb in rig.pose.bones.items():
+            pb.rotation_mode = "XYZ"
+            btr = final_pose.get(bname, {{}})
+            brot = btr.get("rotation", [0.0, 0.0, 0.0])
+            bpos = btr.get("position", [0.0, 0.0, 0.0])
+            pb.rotation_euler = bone_euler(bname, brot)
+            pb.location = (bpos[0], bpos[1], -bpos[2]) if bname == "pelvis" else (0.0, 0.0, 0.0)
+            pb.keyframe_insert(data_path="rotation_euler", frame=idx)
+            pb.keyframe_insert(data_path="location", frame=idx)
 
     cam = frame["camera"]
     eye = Vector(to_blender_pos(cam["position"]))
@@ -212,6 +296,23 @@ for idx, frame in enumerate(DATA["frames"]):
 
 scene.render.filepath = DATA["output_dir"] + "/frame_"
 bpy.ops.render.render(animation=True)
+
+if DATA["mp4_path"]:
+    scene.sequence_editor_create()
+    seq = scene.sequence_editor.sequences.new_image(
+        name="AVFSFrames",
+        filepath=DATA["output_dir"] + "/frame_0000.png",
+        channel=1,
+        frame_start=0,
+    )
+    for i in range(1, len(DATA["frames"])):
+        seq.elements.append(f"frame_{{i:04d}}.png")
+    scene.render.image_settings.file_format = "FFMPEG"
+    scene.render.ffmpeg.format = "MPEG4"
+    scene.render.ffmpeg.codec = "H264"
+    scene.render.ffmpeg.constant_rate_factor = "MEDIUM"
+    scene.render.filepath = DATA["mp4_path"]
+    bpy.ops.render.render(animation=True)
 '''
 
 
@@ -224,6 +325,7 @@ def render_with_blender(
     height: int = 720,
     fps: float | None = None,
     blender_path: str | None = None,
+    mp4_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Render a scene using an installed Blender executable."""
     exe = find_blender(blender_path)
@@ -235,15 +337,26 @@ def render_with_blender(
     out.mkdir(parents=True, exist_ok=True)
     script_path = out / "_avfs_blender_render.py"
     script_path.write_text(
-        generate_blender_script(film, out, scene_id=scene_id, width=width, height=height, fps=fps),
+        generate_blender_script(
+            film,
+            out,
+            scene_id=scene_id,
+            width=width,
+            height=height,
+            fps=fps,
+            mp4_path=mp4_path,
+        ),
         encoding="utf-8",
     )
     subprocess.run([exe, "-b", "--python", str(script_path)], check=True)
     frames = sorted(str(p) for p in out.glob("frame_*.png"))
-    return {
+    res: dict[str, Any] = {
         "backend": "blender",
         "blender_executable": exe,
         "output_dir": str(out),
         "frame_count": len(frames),
         "frames": frames,
     }
+    if mp4_path and Path(mp4_path).exists():
+        res["mp4"] = str(Path(mp4_path).resolve())
+    return res

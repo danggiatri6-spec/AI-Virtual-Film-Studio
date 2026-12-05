@@ -19,8 +19,9 @@ def render_scene(
     fps: float | None = None,
     blender_path: str | None = None,
     hud: bool = True,
+    mp4_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Render a film scene to a deterministic PNG image sequence."""
+    """Render a film scene to a deterministic PNG image sequence (and optional MP4 with Blender)."""
     if backend not in ("auto", "software", "blender"):
         raise ValueError(f"Unsupported render backend: {backend}")
 
@@ -34,6 +35,7 @@ def render_scene(
             height=height,
             fps=fps,
             blender_path=blender_path,
+            mp4_path=mp4_path,
         )
     return render_with_software(
         film,

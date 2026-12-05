@@ -1,8 +1,10 @@
-"""Deterministic timeline evaluation with quaternion SLERP and performance tracks."""
+"""Deterministic timeline evaluation with quaternion SLERP, action blending, gaze, and contacts."""
 from __future__ import annotations
 
 import math
 from typing import Any
+
+from .actions import ACTION_LIBRARY, evaluate_action_clip
 
 _DEFAULTS = {
     "position": [0.0, 0.0, 0.0],
@@ -18,7 +20,6 @@ def euler_deg_to_quat(rot_deg: list[float] | tuple[float, float, float]) -> list
     cy, sy = math.cos(ry), math.sin(ry)
     cz, sz = math.cos(rz), math.sin(rz)
 
-    # Extrinsic XYZ (equivalent to intrinsic ZYX): q = qz * qy * qx
     w = cx * cy * cz + sx * sy * sz
     x = sx * cy * cz - cx * sy * sz
     y = cx * sy * cz + sx * cy * sz
@@ -132,7 +133,7 @@ def _sample_action_tracks(
     action_clips: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Evaluate active reusable action clip tracks at time_seconds."""
-    clips = action_clips or {}
+    clips = {**ACTION_LIBRARY, **(action_clips or {})}
     active: list[dict[str, Any]] = []
     for track in actor.get("action_tracks", []):
         start = float(track["start"])
@@ -167,6 +168,122 @@ def _sample_action_tracks(
     return active
 
 
+def _blend_bone_pose_into(
+    base: dict[str, dict[str, list[float]]],
+    overlay: dict[str, dict[str, list[float]]],
+    weight: float,
+) -> dict[str, dict[str, list[float]]]:
+    """Blend an overlay bone pose into base using quaternion SLERP for rotation."""
+    w = max(0.0, min(1.0, weight))
+    if w <= 0.0:
+        return base
+    out = {b: {k: list(v) for k, v in tr.items()} for b, tr in base.items()}
+    for bone in set(out.keys()) | set(overlay.keys()):
+        b_tr = out.get(bone, {"position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0]})
+        o_tr = overlay.get(bone, {"position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0]})
+        b_rot = b_tr.get("rotation", [0.0, 0.0, 0.0])
+        o_rot = o_tr.get("rotation", [0.0, 0.0, 0.0])
+        q_res = quat_slerp(euler_deg_to_quat(b_rot), euler_deg_to_quat(o_rot), w)
+        b_pos = b_tr.get("position", [0.0, 0.0, 0.0])
+        o_pos = o_tr.get("position", [0.0, 0.0, 0.0])
+        out[bone] = {
+            "position": [x + (y - x) * w for x, y in zip(b_pos, o_pos)],
+            "rotation": quat_to_euler_deg(q_res),
+        }
+    return out
+
+
+def _compute_blended_action_pose(active_clips: list[dict[str, Any]], fallback_action: str | None) -> dict[str, dict[str, list[float]]]:
+    """Combine active action_tracks (with blend weights) into a unified bone pose."""
+    if not active_clips:
+        if fallback_action and fallback_action in ACTION_LIBRARY:
+            return evaluate_action_clip(fallback_action, 0.5)
+        return evaluate_action_clip("idle", 0.0)
+
+    total_w = sum(c["weight"] for c in active_clips)
+    if total_w <= 1e-6:
+        return evaluate_action_clip("idle", 0.0)
+
+    pose: dict[str, dict[str, list[float]]] = {}
+    accum_w = 0.0
+    for clip in active_clips:
+        cw = clip["weight"]
+        if cw <= 0.0:
+            continue
+        clip_pose = evaluate_action_clip(clip["clip"], clip["phase"])
+        if accum_w == 0.0:
+            pose = _blend_bone_pose_into({}, clip_pose, min(1.0, cw))
+            accum_w = cw
+        else:
+            blend_alpha = cw / (accum_w + cw)
+            pose = _blend_bone_pose_into(pose, clip_pose, blend_alpha)
+            accum_w += cw
+    return pose
+
+
+def _world_to_local_dir(world_delta: list[float], actor_rot_deg: list[float]) -> list[float]:
+    """Rotate a world-space delta vector into the actor's local frame (inverse Y-up yaw)."""
+    yaw = math.radians(actor_rot_deg[1])
+    dx, dy, dz = world_delta
+    # Actor forward is +Z when yaw=0; rotating by +yaw around Y maps +Z to (+sin(yaw), 0, +cos(yaw))
+    lx = dx * math.cos(yaw) - dz * math.sin(yaw)
+    lz = dx * math.sin(yaw) + dz * math.cos(yaw)
+    return [lx, dy, lz]
+
+
+def _apply_gaze_and_contacts(
+    perf: dict[str, Any],
+    targets: dict[str, list[float]],
+) -> None:
+    """Resolve gaze and contact targets into head/neck and arm bone rotations."""
+    final_pose: dict[str, dict[str, list[float]]] = perf["final_pose"]
+    root_pos = perf["transform"]["position"]
+    root_rot = perf["transform"]["rotation"]
+
+    gaze = perf.get("gaze")
+    if gaze:
+        raw_tgt = gaze["target"]
+        tgt_pos = targets.get(raw_tgt) if isinstance(raw_tgt, str) else [float(v) for v in raw_tgt]
+        if tgt_pos is not None:
+            weight = float(gaze.get("weight", 1.0))
+            head_pos = [root_pos[0], root_pos[1] + 1.55, root_pos[2]]
+            delta = [tgt_pos[i] - head_pos[i] for i in range(3)]
+            lx, ly, lz = _world_to_local_dir(delta, root_rot)
+            horiz = max(1e-4, math.sqrt(lx * lx + lz * lz))
+            yaw_deg = max(-65.0, min(65.0, math.degrees(math.atan2(lx, lz))))
+            pitch_deg = max(-35.0, min(35.0, -math.degrees(math.atan2(ly, horiz))))
+            gaze_overlay = {
+                "neck": {"rotation": [pitch_deg * 0.35, yaw_deg * 0.35, 0.0]},
+                "head": {"rotation": [pitch_deg * 0.65, yaw_deg * 0.65, 0.0]},
+            }
+            final_pose = _blend_bone_pose_into(final_pose, gaze_overlay, weight * 0.85)
+
+    for contact in perf.get("contacts", []):
+        tgt_id = contact["target_id"]
+        tgt_pos = targets.get(tgt_id)
+        if tgt_pos is None:
+            continue
+        weight = float(contact.get("weight", 1.0))
+        effector = contact["effector"]
+        shoulder_pos = [root_pos[0], root_pos[1] + 1.35, root_pos[2]]
+        delta = [tgt_pos[i] - shoulder_pos[i] for i in range(3)]
+        lx, ly, lz = _world_to_local_dir(delta, root_rot)
+        horiz = max(1e-4, math.sqrt(lx * lx + lz * lz))
+        yaw_deg = max(-55.0, min(55.0, math.degrees(math.atan2(lx, lz))))
+        pitch_deg = max(25.0, min(95.0, 68.0 - math.degrees(math.atan2(ly, horiz))))
+        overlay: dict[str, dict[str, list[float]]] = {}
+        if effector in ("left_hand", "both_hands"):
+            overlay["upper_arm_l"] = {"rotation": [pitch_deg, max(-45.0, min(25.0, yaw_deg - 24.0)), -12.0]}
+            overlay["forearm_l"] = {"rotation": [64.0, 0.0, 18.0]}
+        if effector in ("right_hand", "both_hands"):
+            overlay["upper_arm_r"] = {"rotation": [pitch_deg, max(-25.0, min(45.0, yaw_deg + 24.0)), 12.0]}
+            overlay["forearm_r"] = {"rotation": [64.0, 0.0, -18.0]}
+        if overlay:
+            final_pose = _blend_bone_pose_into(final_pose, overlay, weight * 0.65)
+
+    perf["final_pose"] = final_pose
+
+
 def sample_actor_performance(
     actor: dict[str, Any],
     time_seconds: float,
@@ -186,20 +303,29 @@ def sample_actor_performance(
     if latest_frame is None and frames:
         latest_frame = frames[0]
 
+    active_clips = _sample_action_tracks(actor, time_seconds, action_clips)
+    action_label = latest_frame.get("action") if latest_frame else None
+    pose_overrides = _sample_pose(frames, time_seconds)
+
+    blended_pose = _compute_blended_action_pose(active_clips, action_label)
+    if pose_overrides:
+        blended_pose = _blend_bone_pose_into(blended_pose, pose_overrides, 1.0)
+
     return {
         "id": actor["id"],
         "asset": actor.get("asset"),
         "display_name": actor.get("display_name", actor["id"]),
         "transform": root,
-        "action": latest_frame.get("action") if latest_frame else None,
+        "action": action_label,
         "emotion": {
             "label": latest_frame.get("emotion") if latest_frame else None,
             "intensity": float(latest_frame.get("emotion_intensity", 1.0)) if latest_frame and "emotion" in latest_frame else 0.0,
         },
-        "pose": _sample_pose(frames, time_seconds),
+        "pose": pose_overrides,
+        "final_pose": blended_pose,
         "gaze": latest_frame.get("gaze") if latest_frame else None,
         "contacts": list(latest_frame.get("contacts", [])) if latest_frame else [],
-        "active_clips": _sample_action_tracks(actor, time_seconds, action_clips),
+        "active_clips": active_clips,
     }
 
 
@@ -216,7 +342,6 @@ def sample_camera(scene: dict[str, Any], time_seconds: float) -> dict[str, Any]:
             active_shot = shot
             break
     if active_shot is None and shots:
-        # Handle exact end-of-scene timestamp
         for shot in reversed(shots):
             end = float(shot.get("end", scene["duration"]))
             if math.isclose(time_seconds, end, rel_tol=0.0, abs_tol=1e-9):
@@ -286,6 +411,19 @@ def evaluate_scene(
         sample_actor_performance(actor, time_seconds, action_clips)
         for actor in scene.get("actors", [])
     ]
+
+    # Build world target lookup for gaze & contacts resolution
+    targets: dict[str, list[float]] = {}
+    for p in props:
+        pos = p["transform"]["position"]
+        targets[p["id"]] = [pos[0], pos[1] + 0.5, pos[2]]
+    for a in actors:
+        pos = a["transform"]["position"]
+        targets[a["id"]] = [pos[0], pos[1] + 1.55, pos[2]]
+
+    for a in actors:
+        _apply_gaze_and_contacts(a, targets)
+
     return {
         "scene_id": scene["id"],
         "time": float(time_seconds),

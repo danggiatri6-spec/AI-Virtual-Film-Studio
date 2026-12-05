@@ -35,6 +35,7 @@ def main(argv: list[str] | None = None) -> None:
     render.add_argument("--height", type=int, default=360)
     render.add_argument("--fps", type=float, default=None)
     render.add_argument("--blender-path", default=None)
+    render.add_argument("--mp4", default=None, help="optional MP4 output path (Blender backend)")
     render.add_argument("--no-hud", action="store_true")
 
     proto = commands.add_parser("export-protocol", help="export FilmStudio Actor Protocol v0.1 commands")
@@ -60,6 +61,7 @@ def main(argv: list[str] | None = None) -> None:
                 fps=args.fps,
                 blender_path=args.blender_path,
                 hud=not args.no_hud,
+                mp4_path=args.mp4,
             )
             print(json.dumps(result, indent=2))
             return
