@@ -100,6 +100,7 @@ Optional actor-execution adapters: SL, then UVW
 - [x] MVP-09: Cel Studio Production Framework integration (`project.py` series/episode inheritance & `revision` locking, `mcp_server.py` 14+ MCP tools, `server.py` + `web/` 3D Cel Studio UI, and `easing.py` Cel easing curves)
 - [x] MVP-10: Hybrid Shot Pipeline (`shot_ir.py` `deterministic`/`generative`/`hybrid` modes, `media_registry.py`, `video_gen.py` async provider adapter, `hybrid.py` mixed timeline + Blender VSE MP4 assembly, `continuity.py` warnings, and 30s `hybrid_action_film.json`)
 - [x] MVP-11: Real 60s Hybrid Short Film Validation (`hybrid_60s_short.json` 9-shot + WAV audio tracks, heterogeneous FPS/resolution handling, clip trimming, `validate_hybrid_timeline`, `motion_direction` continuity audit, and `production_report.py`)
+- [x] MVP-11.1: Facial Orientation & AI-Readable Character System (`orientation.py` `body_forward`/`head_forward`/`face_forward`/`gaze_direction`, `eyes_only` vs `head_and_eyes` gaze, stylized Blender face geometry, and video-only `facial_orientation_test.json`)
 
 ## Preview screenshots (`The Quiet Reunion`)
 

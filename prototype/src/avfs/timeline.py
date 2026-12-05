@@ -7,6 +7,7 @@ from typing import Any
 from .actions import ACTION_LIBRARY, evaluate_action_clip
 from .easing import apply_ease
 from .ik import apply_contact_clearance, compute_foot_locking, solve_two_bone_arm_ik
+from .orientation import compute_actor_orientation
 
 _DEFAULTS = {
     "position": [0.0, 0.0, 0.0],
@@ -247,7 +248,7 @@ def _apply_gaze_and_contacts(
     root_rot = perf["transform"]["rotation"]
 
     gaze = perf.get("gaze")
-    if gaze:
+    if gaze and gaze.get("mode", "head_and_eyes") != "eyes_only":
         raw_tgt = gaze["target"]
         tgt_pos = targets.get(raw_tgt) if isinstance(raw_tgt, str) else [float(v) for v in raw_tgt]
         if tgt_pos is not None:
@@ -257,7 +258,7 @@ def _apply_gaze_and_contacts(
             lx, ly, lz = _world_to_local_dir(delta, root_rot)
             horiz = max(1e-4, math.sqrt(lx * lx + lz * lz))
             yaw_deg = max(-75.0, min(75.0, math.degrees(math.atan2(lx, lz))))
-            pitch_deg = max(-35.0, min(35.0, -math.degrees(math.atan2(ly, horiz))))
+            pitch_deg = max(-40.0, min(40.0, -math.degrees(math.atan2(ly, horiz))))
             gaze_overlay = {
                 "spine": {"rotation": [0.0, yaw_deg * 0.12, 0.0]},
                 "chest": {"rotation": [0.0, yaw_deg * 0.18, 0.0]},
@@ -434,18 +435,19 @@ def evaluate_scene(
         for actor in scene.get("actors", [])
     ]
 
-    # Build world target lookup for gaze & contacts resolution
-    targets: dict[str, list[float]] = {}
+    # Build world target lookup for gaze & contacts resolution (including "camera")
+    targets: dict[str, list[float]] = {"camera": list(camera["position"])}
     for p in props:
         pos = p["transform"]["position"]
         targets[p["id"]] = [pos[0], pos[1] + 0.5, pos[2]]
     for a in actors:
         pos = a["transform"]["position"]
-        targets[a["id"]] = [pos[0], pos[1] + 1.55, pos[2]]
+        targets[a["id"]] = [pos[0], pos[1] + 1.64, pos[2]]
 
     actor_id_set = {a["id"] for a in actors}
     for a in actors:
         _apply_gaze_and_contacts(a, targets, actor_id_set)
+        a["orientation"] = compute_actor_orientation(a, camera, targets)
 
     return {
         "scene_id": scene["id"],

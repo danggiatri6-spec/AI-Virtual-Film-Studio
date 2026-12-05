@@ -309,9 +309,24 @@ def build_smooth_humanoid(actor_id, spec):
         ((0, 0, 1.54 * s), 0.050 * s, 0.050 * s, {{"neck": 0.7, "head": 0.3}}),
     ], mat_idx=2))
 
-    # Head + hair
+    # Head + jawline/chin + hair (back/top only, leaving -Y face clear)
     all_weights.extend(add_uv_sphere(bm, (0, 0, 1.64 * s), 0.095 * s, 0.105 * s, 0.115 * s, {{"head": 1.0}}, mat_idx=2))
-    all_weights.extend(add_uv_sphere(bm, (0, 0.015 * s, 1.67 * s), 0.100 * s, 0.108 * s, 0.095 * s, {{"head": 1.0}}, mat_idx=3))
+    all_weights.extend(add_uv_sphere(bm, (0, -0.025 * s, 1.565 * s), 0.068 * s, 0.078 * s, 0.055 * s, {{"head": 1.0}}, mat_idx=2))
+    all_weights.extend(add_uv_sphere(bm, (0, 0.018 * s, 1.675 * s), 0.100 * s, 0.108 * s, 0.092 * s, {{"head": 1.0}}, mat_idx=3))
+
+    # Stylized facial features on -Y face side (bound 100% to head bone)
+    for sx in (1.0, -1.0):
+        # Ears (+X left, -X right)
+        all_weights.extend(add_uv_sphere(bm, (0.096 * sx * s, 0.008 * s, 1.635 * s), 0.018 * s, 0.028 * s, 0.036 * s, {{"head": 1.0}}, mat_idx=2))
+        # Eyes (sclera + dark iris/pupil)
+        all_weights.extend(add_uv_sphere(bm, (0.036 * sx * s, -0.094 * s, 1.652 * s), 0.018 * s, 0.012 * s, 0.014 * s, {{"head": 1.0}}, mat_idx=5))
+        all_weights.extend(add_uv_sphere(bm, (0.036 * sx * s, -0.104 * s, 1.652 * s), 0.010 * s, 0.008 * s, 0.010 * s, {{"head": 1.0}}, mat_idx=6))
+        # Eyebrows
+        all_weights.extend(add_uv_sphere(bm, (0.036 * sx * s, -0.098 * s, 1.678 * s), 0.024 * s, 0.010 * s, 0.006 * s, {{"head": 1.0}}, mat_idx=3))
+    # Nose bridge + protruding nose tip + mouth
+    all_weights.extend(add_uv_sphere(bm, (0.0, -0.106 * s, 1.636 * s), 0.012 * s, 0.018 * s, 0.022 * s, {{"head": 1.0}}, mat_idx=2))
+    all_weights.extend(add_uv_sphere(bm, (0.0, -0.124 * s, 1.622 * s), 0.014 * s, 0.016 * s, 0.013 * s, {{"head": 1.0}}, mat_idx=2))
+    all_weights.extend(add_uv_sphere(bm, (0.0, -0.098 * s, 1.588 * s), 0.028 * s, 0.010 * s, 0.007 * s, {{"head": 1.0}}, mat_idx=7))
 
     # Arms (left & right)
     for side, sx in (("l", 1.0), ("r", -1.0)):
@@ -356,6 +371,9 @@ def build_smooth_humanoid(actor_id, spec):
     mesh_data.materials.append(make_mat(f"{{actor_id}}_skin", (0.88, 0.74, 0.65, 1.0)))
     mesh_data.materials.append(make_mat(f"{{actor_id}}_hair", (0.18, 0.14, 0.12, 1.0)))
     mesh_data.materials.append(make_mat(f"{{actor_id}}_shoe", (0.18, 0.18, 0.20, 1.0)))
+    mesh_data.materials.append(make_mat(f"{{actor_id}}_eye_white", (0.96, 0.96, 0.96, 1.0)))
+    mesh_data.materials.append(make_mat(f"{{actor_id}}_eye_dark", (0.08, 0.09, 0.12, 1.0)))
+    mesh_data.materials.append(make_mat(f"{{actor_id}}_mouth", (0.62, 0.28, 0.30, 1.0)))
 
     for b in arm_data.bones:
         mesh_obj.vertex_groups.new(name=b.name)
@@ -446,6 +464,7 @@ def render_with_blender(
     timestamps: list[float] | None = None,
     blender_path: str | None = None,
     mp4_path: str | Path | None = None,
+    keep_frames: bool = True,
 ) -> dict[str, Any]:
     """Render a scene using an installed Blender executable."""
     exe = find_blender(blender_path)
@@ -470,6 +489,10 @@ def render_with_blender(
         encoding="utf-8",
     )
     subprocess.run([exe, "-b", "--python", str(script_path)], check=True)
+    if mp4_path and not keep_frames:
+        for p in out.glob("frame_*.png"):
+            p.unlink(missing_ok=True)
+        script_path.unlink(missing_ok=True)
     frames = sorted(str(p) for p in out.glob("frame_*.png"))
     res: dict[str, Any] = {
         "backend": "blender",

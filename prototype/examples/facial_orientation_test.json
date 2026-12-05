@@ -1,0 +1,54 @@
+{
+  "format": "avfs-film",
+  "version": 1,
+  "title": "Facial Orientation and Gaze Validation",
+  "fps": 24,
+  "scenes": [
+    {
+      "id": "orientation_stage",
+      "duration": 16.0,
+      "set": {"asset": "sets.modern_living_room", "units": "meters", "origin": "room_center"},
+      "props": [
+        {"id": "coffee-table", "asset": "props.coffee_table_wood", "transform": {"position": [0.0, 0.0, 1.2], "rotation": [0.0, 0.0, 0.0]}}
+      ],
+      "actors": [
+        {
+          "id": "maya",
+          "asset": "actors.female_base",
+          "display_name": "Maya",
+          "keyframes": [
+            {"time": 0.0, "action": "idle", "pose": {"neck": {"rotation": [0, 0, 0]}, "head": {"rotation": [0, 0, 0]}}, "transform": {"position": [0.0, 0.0, 0.0], "rotation": [0, 180, 0]}},
+            {"time": 2.0, "action": "idle", "transform": {"position": [0.0, 0.0, 0.0], "rotation": [0, 135, 0]}},
+            {"time": 4.0, "action": "idle", "transform": {"position": [0.0, 0.0, 0.0], "rotation": [0, 90, 0]}},
+            {"time": 6.0, "action": "idle", "pose": {"neck": {"rotation": [0, 0, 0]}, "head": {"rotation": [0, 0, 0]}}, "transform": {"position": [0.0, 0.0, 0.0], "rotation": [0, 0, 0]}},
+            {"time": 8.0, "action": "idle", "gaze": {"target": "camera", "mode": "eyes_only", "weight": 1.0}, "pose": {"head": {"rotation": [0, -60, 0]}}, "transform": {"position": [0.0, 0.0, 0.0], "rotation": [0, 180, 0]}},
+            {"time": 10.0, "action": "idle", "gaze": {"target": "camera", "mode": "eyes_only", "weight": 1.0}, "pose": {"neck": {"rotation": [0, 35, 0]}, "head": {"rotation": [0, 70, 0]}}, "transform": {"position": [0.0, 0.0, 0.0], "rotation": [0, 0, 0]}},
+            {"time": 12.0, "action": "look_at", "gaze": {"target": "liam", "mode": "head_and_eyes", "weight": 1.0}, "pose": {"neck": {"rotation": [0, 0, 0]}, "head": {"rotation": [0, 0, 0]}}, "transform": {"position": [-0.6, 0.0, 0.0], "rotation": [0, 90, 0]}},
+            {"time": 14.0, "action": "look_at", "gaze": {"target": "camera", "mode": "head_and_eyes", "weight": 1.0}, "pose": {"head": {"rotation": [-18, 0, 0]}}, "transform": {"position": [-0.6, 0.0, 0.0], "rotation": [0, 135, 0]}},
+            {"time": 16.0, "action": "look_at", "gaze": {"target": "camera", "mode": "head_and_eyes", "weight": 1.0}, "pose": {"head": {"rotation": [12, 0, 0]}}, "transform": {"position": [-0.6, 0.0, 0.0], "rotation": [0, 180, 0]}}
+          ]
+        },
+        {
+          "id": "liam",
+          "asset": "actors.male_base",
+          "display_name": "Liam",
+          "keyframes": [
+            {"time": 0.0, "action": "idle", "transform": {"position": [2.2, 0.0, 0.8], "rotation": [0, -90, 0]}},
+            {"time": 12.0, "action": "look_at", "gaze": {"target": "maya", "mode": "head_and_eyes", "weight": 1.0}, "transform": {"position": [0.6, 0.0, 0.0], "rotation": [0, -90, 0]}},
+            {"time": 16.0, "action": "look_at", "gaze": {"target": "maya", "mode": "head_and_eyes", "weight": 1.0}, "transform": {"position": [0.6, 0.0, 0.0], "rotation": [0, -90, 0]}}
+          ]
+        }
+      ],
+      "shots": [
+        {"id": "shot-01-front", "start": 0.0, "end": 2.0, "camera": {"position": [0.0, 1.62, -1.2], "target": [0.0, 1.60, 0.0], "lens_mm": 65}},
+        {"id": "shot-02-three-quarter", "start": 2.0, "end": 4.0, "camera": {"position": [0.0, 1.62, -1.2], "target": [0.0, 1.60, 0.0], "lens_mm": 65}},
+        {"id": "shot-03-side", "start": 4.0, "end": 6.0, "camera": {"position": [0.0, 1.62, -1.2], "target": [0.0, 1.60, 0.0], "lens_mm": 65}},
+        {"id": "shot-04-back", "start": 6.0, "end": 8.0, "camera": {"position": [0.0, 1.62, -1.2], "target": [0.0, 1.60, 0.0], "lens_mm": 65}},
+        {"id": "shot-05-head-turn", "start": 8.0, "end": 10.0, "camera": {"position": [0.0, 1.58, -1.5], "target": [0.0, 1.52, 0.0], "lens_mm": 55}},
+        {"id": "shot-06-over-shoulder", "start": 10.0, "end": 12.0, "camera": {"position": [0.0, 1.60, -1.5], "target": [0.0, 1.55, 0.0], "lens_mm": 55}},
+        {"id": "shot-07-eye-contact", "start": 12.0, "end": 14.0, "camera": {"position": [0.0, 1.62, -2.1], "target": [0.0, 1.55, 0.0], "lens_mm": 50}},
+        {"id": "shot-08-head-eye-motion", "start": 14.0, "end": 16.0, "camera": {"position": [-0.3, 1.62, -1.6], "target": [-0.6, 1.58, 0.0], "lens_mm": 60}}
+      ]
+    }
+  ]
+}

@@ -223,6 +223,8 @@ def _validate_gaze(gaze: Any, context: str) -> None:
         raise FilmFormatError(f"{context}: gaze target must be an actor/prop id or 3-number vector.")
     if "weight" in gaze:
         _unit_number(gaze["weight"], f"{context}: gaze weight")
+    if "mode" in gaze and gaze["mode"] not in ("head_and_eyes", "eyes_only"):
+        raise FilmFormatError(f"{context}: gaze mode must be 'head_and_eyes' or 'eyes_only'.")
 
 
 def _validate_contacts(contacts: Any, context: str) -> None:
