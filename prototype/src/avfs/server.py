@@ -6,6 +6,7 @@ updates, background render jobs, and byte-range MP4 streaming with CSP headers.
 """
 from __future__ import annotations
 
+from dataclasses import asdict
 import json
 import mimetypes
 import re
@@ -14,11 +15,13 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from . import mcp_server, project
 from .continuity import check_continuity
 from .film import FilmFormatError
+from .job_workers import register_default_executors
+from .jobs import JobError, JobManager
 from .media_registry import MediaAssetRegistry, MediaRegistryError
 from .video_gen import MockVideoGenerationProvider
 
@@ -33,6 +36,8 @@ class StudioBackend:
         self.projects_root = mcp_server.configure(projects_root)
         self.media_registry = MediaAssetRegistry(self.projects_root)
         self.video_provider = MockVideoGenerationProvider(self.projects_root / ".gen_work")
+        self.job_manager = JobManager(self.projects_root / ".avfs_jobs.db")
+        register_default_executors(self.job_manager, self.projects_root, video_provider=self.video_provider)
         self.lock = threading.RLock()
         self.jobs: dict[str, dict[str, Any]] = {}
 
@@ -56,9 +61,12 @@ class StudioBackend:
 
     def get_job(self, job_id: str) -> dict[str, Any]:
         with self.lock:
-            if job_id not in self.jobs:
-                raise project.ProjectError(f"Job '{job_id}' not found.")
-            return dict(self.jobs[job_id])
+            if job_id in self.jobs:
+                return dict(self.jobs[job_id])
+        try:
+            return asdict(self.job_manager.get_job(job_id))
+        except JobError as exc:
+            raise project.ProjectError(str(exc)) from exc
 
 
 def make_handler(backend: StudioBackend):
@@ -151,6 +159,17 @@ def make_handler(backend: StudioBackend):
                 if path.startswith("/api/series/") and path.endswith("/episodes"):
                     sid = path[len("/api/series/") : -len("/episodes")].strip("/")
                     return self._send({"episodes": mcp_server.list_episodes(sid)})
+                if path == "/api/jobs":
+                    qs = parse_qs(parsed.query)
+                    items = [
+                        asdict(j)
+                        for j in backend.job_manager.list_jobs(
+                            project_id=qs.get("project_id", [None])[0],
+                            status=qs.get("status", [None])[0],
+                            job_type=qs.get("job_type", [None])[0],
+                        )
+                    ]
+                    return self._send({"count": len(items), "jobs": items})
                 if path.startswith("/api/jobs/"):
                     jid = path[len("/api/jobs/") :].strip("/")
                     return self._send(backend.get_job(jid))
@@ -179,6 +198,28 @@ def make_handler(backend: StudioBackend):
             path = unquote(parsed.path)
             try:
                 body = self._read_json()
+                if path == "/api/jobs":
+                    job = backend.job_manager.submit_job(
+                        project_id=body["project_id"],
+                        job_type=body["job_type"],
+                        episode_id=body.get("episode_id"),
+                        input_revision=body.get("input_revision"),
+                        input_parameters=body.get("input_parameters"),
+                        idempotency_key=body.get("idempotency_key"),
+                        run_async=bool(body.get("run_async", True)),
+                    )
+                    return self._send(asdict(job), 202)
+                if path.startswith("/api/jobs/"):
+                    rest = path[len("/api/jobs/") :]
+                    if rest.endswith("/cancel"):
+                        jid = rest[: -len("/cancel")].strip("/")
+                        return self._send(asdict(backend.job_manager.cancel_job(jid)))
+                    if rest.endswith("/retry"):
+                        jid = rest[: -len("/retry")].strip("/")
+                        return self._send(
+                            asdict(backend.job_manager.retry_job(jid, run_async=bool(body.get("run_async", True)))),
+                            202,
+                        )
                 if path == "/api/projects":
                     return self._send(
                         mcp_server.create_project(
@@ -259,7 +300,7 @@ def make_handler(backend: StudioBackend):
                 return self._send({"error": "Not found"}, 404)
             except project.RevisionConflictError as exc:
                 return self._send({"error": str(exc)}, 409)
-            except (project.ProjectError, FilmFormatError, ValueError, KeyError) as exc:
+            except (project.ProjectError, FilmFormatError, JobError, ValueError, KeyError) as exc:
                 return self._send({"error": str(exc)}, 400)
 
     return Handler

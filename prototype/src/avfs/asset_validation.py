@@ -33,7 +33,16 @@ def validate_film_asset_references(
             aid = ref_val
 
         if not isinstance(aid, str) or not aid.strip():
-            errors.append({"path": path, "message": "Asset reference must be a non-empty string or {asset_id, version}."})
+            errors.append(
+                {
+                    "code": "INVALID_ASSET_REF",
+                    "severity": "error",
+                    "path": path,
+                    "json_path": path,
+                    "message": "Asset reference must be a non-empty string or {asset_id, version}.",
+                    "suggested_fix": "Provide a valid asset_id string registered in UnifiedAssetRegistry.",
+                }
+            )
             return
 
         if allow_logical_default and aid in DEFAULT_ASSETS and registry is None:
@@ -41,7 +50,17 @@ def validate_film_asset_references(
 
         if registry is None:
             if not allow_logical_default:
-                warnings.append({"path": path, "asset_id": aid, "message": f"No UnifiedAssetRegistry provided to verify '{aid}'."})
+                warnings.append(
+                    {
+                        "code": "REGISTRY_UNAVAILABLE",
+                        "severity": "warning",
+                        "path": path,
+                        "json_path": path,
+                        "asset_id": aid,
+                        "message": f"No UnifiedAssetRegistry provided to verify '{aid}'.",
+                        "suggested_fix": "Pass a UnifiedAssetRegistry instance to verify physical assets.",
+                    }
+                )
             return
 
         try:
@@ -49,9 +68,13 @@ def validate_film_asset_references(
             if expected_types and asset.asset_type not in expected_types:
                 errors.append(
                     {
+                        "code": "INVALID_ASSET_TYPE",
+                        "severity": "error",
                         "path": path,
+                        "json_path": path,
                         "asset_id": aid,
                         "message": f"Asset '{aid}' has type '{asset.asset_type}', expected {expected_types}.",
+                        "suggested_fix": f"Reference an asset with asset_type in {expected_types}.",
                     }
                 )
             registry.verify_asset(aid, version=version)
@@ -59,15 +82,39 @@ def validate_film_asset_references(
             if allow_logical_default and aid in DEFAULT_ASSETS:
                 warnings.append(
                     {
+                        "code": "LOGICAL_DEFAULT_FALLBACK",
+                        "severity": "warning",
                         "path": path,
+                        "json_path": path,
                         "asset_id": aid,
                         "message": f"Logical asset '{aid}' resolved via DEFAULT_ASSETS fallback (not in registry).",
+                        "suggested_fix": f"Optionally register '{aid}' in UnifiedAssetRegistry.",
                     }
                 )
             elif blocking_if_missing:
-                errors.append({"path": path, "asset_id": aid, "message": str(exc)})
+                errors.append(
+                    {
+                        "code": "MISSING_OR_INVALID_ASSET",
+                        "severity": "error",
+                        "path": path,
+                        "json_path": path,
+                        "asset_id": aid,
+                        "message": str(exc),
+                        "suggested_fix": f"Register or import '{aid}' into UnifiedAssetRegistry.",
+                    }
+                )
             else:
-                warnings.append({"path": path, "asset_id": aid, "message": str(exc)})
+                warnings.append(
+                    {
+                        "code": "UNVERIFIED_ASSET",
+                        "severity": "warning",
+                        "path": path,
+                        "json_path": path,
+                        "asset_id": aid,
+                        "message": str(exc),
+                        "suggested_fix": f"Register '{aid}' if required for production.",
+                    }
+                )
 
     for s_idx, scene in enumerate(film.get("scenes", [])):
         if "set" in scene and isinstance(scene["set"], dict) and "asset" in scene["set"]:

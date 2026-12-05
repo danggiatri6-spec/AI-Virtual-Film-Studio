@@ -18,6 +18,8 @@ from . import project
 from .assets import UnifiedAssetRegistry
 from .film import FilmFormatError, validate_film as _validate_film
 from .incremental import render_incremental_shots
+from .job_workers import register_default_executors
+from .jobs import JobManager
 from .planner import plan_screenplay
 from .render import render_scene
 from .render.blender import find_blender, render_with_blender
@@ -25,7 +27,7 @@ from .render.software import render_with_software
 from .scene_registry import SCENE_REGISTRY, get_scene_definition
 from .timeline import evaluate_scene
 
-_state: dict[str, Any] = {"projects_root": None}
+_state: dict[str, Any] = {"projects_root": None, "job_managers": {}}
 
 
 def configure(projects_root: str | Path | None = None) -> Path:
@@ -360,13 +362,96 @@ def render_final_film(
     width: int = 1280,
     height: int = 720,
     fps: float = 24.0,
+    async_mode: bool = False,
 ) -> dict[str, Any]:
-    """Render the full 1280x720 24fps final film (PNG sequence + MP4 when using Blender)."""
-    pdir = project.resolve_project_dir(_root(), project_id)
-    film = project.load_effective_film(_root(), project_id)
-    out = pdir / "renders" / "final"
-    mp4 = out / f"{pdir.name}.mp4"
-    return render_scene(film, out, backend=backend, mode="final", width=width, height=height, fps=fps, mp4_path=mp4)
+    """Render the full 1280x720 24fps final film via the Unified Production Job System."""
+    job = _job_mgr().submit_job(
+        project_id=project_id,
+        job_type="blender_render",
+        input_parameters={
+            "backend": backend,
+            "width": width,
+            "height": height,
+            "fps": fps,
+        },
+        run_async=async_mode,
+    )
+    if async_mode:
+        return asdict(job)
+    if job.status == "failed":
+        msg = (job.error or {}).get("message") or f"render_final_film failed for {project_id}"
+        raise RuntimeError(msg)
+    raw = _job_mgr().get_job_result(job.job_id) or {}
+    result = dict(raw.get("result") if isinstance(raw.get("result"), dict) else raw)
+    result["job_id"] = job.job_id
+    result["output_assets"] = list(job.output_assets)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Unified Production Job System MCP Tools (MVP-11.6)
+# ---------------------------------------------------------------------------
+
+
+def _job_mgr() -> JobManager:
+    root = _root()
+    key = str(root)
+    managers = _state.setdefault("job_managers", {})
+    mgr = managers.get(key)
+    if mgr is None:
+        mgr = JobManager(root / ".avfs_jobs.db")
+        register_default_executors(mgr, root)
+        managers[key] = mgr
+    return mgr
+
+
+def submit_job(
+    project_id: str,
+    job_type: str,
+    *,
+    episode_id: str | None = None,
+    input_revision: int | None = None,
+    input_parameters: dict[str, Any] | None = None,
+    idempotency_key: str | None = None,
+    run_async: bool = True,
+) -> dict[str, Any]:
+    """Submit a background production job to the Unified Production Job System."""
+    job = _job_mgr().submit_job(
+        project_id=project_id,
+        job_type=job_type,
+        episode_id=episode_id,
+        input_revision=input_revision,
+        input_parameters=input_parameters,
+        idempotency_key=idempotency_key,
+        run_async=run_async,
+    )
+    return asdict(job)
+
+
+def get_job(job_id: str) -> dict[str, Any]:
+    """Retrieve a production job by ID."""
+    return asdict(_job_mgr().get_job(job_id))
+
+
+def list_jobs(
+    *,
+    project_id: str | None = None,
+    status: str | None = None,
+    job_type: str | None = None,
+) -> dict[str, Any]:
+    """List production jobs filtered by project_id, status, and/or job_type."""
+    items = [asdict(j) for j in _job_mgr().list_jobs(project_id=project_id, status=status, job_type=job_type)]
+    return {"count": len(items), "jobs": items}
+
+
+def cancel_job(job_id: str) -> dict[str, Any]:
+    """Cancel a queued or running production job."""
+    return asdict(_job_mgr().cancel_job(job_id))
+
+
+def retry_job(job_id: str, *, run_async: bool = True) -> dict[str, Any]:
+    """Retry a failed or cancelled production job."""
+    return asdict(_job_mgr().retry_job(job_id, run_async=run_async))
 
 
 # ---------------------------------------------------------------------------
@@ -468,6 +553,11 @@ def build_server(projects_root: str | Path | None = None):
         (search_assets, "search_assets"),
         (validate_asset, "validate_asset"),
         (get_asset_versions, "get_asset_versions"),
+        (submit_job, "submit_job"),
+        (get_job, "get_job"),
+        (list_jobs, "list_jobs"),
+        (cancel_job, "cancel_job"),
+        (retry_job, "retry_job"),
     ):
         mcp.tool(name=name)(fn)
     return mcp

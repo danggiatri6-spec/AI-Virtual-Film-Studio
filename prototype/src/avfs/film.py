@@ -13,6 +13,28 @@ from .shot_ir import PRODUCTION_MODES, PRODUCTION_STATUSES
 class FilmFormatError(ValueError):
     """Raised when a film document is malformed or unreadable."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "FILM_FORMAT_ERROR",
+        json_path: str = "",
+        suggested_fix: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.json_path = json_path
+        self.suggested_fix = suggested_fix
+
+    def to_issue(self) -> dict[str, str]:
+        return {
+            "code": self.code,
+            "severity": "error",
+            "json_path": self.json_path,
+            "message": str(self),
+            "suggested_fix": self.suggested_fix,
+        }
+
 
 def load_film(path: str | Path) -> dict[str, Any]:
     """Load and validate an AVFS film JSON document from disk."""
