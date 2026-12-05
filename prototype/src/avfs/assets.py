@@ -48,6 +48,14 @@ DEFAULT_ASSETS: dict[str, AssetSpec] = {
         anchors={"threshold": (0.0, 0.0, 0.4)},
         notes="Standard interior door",
     ),
+    "props.floor_lamp": AssetSpec(
+        key="props.floor_lamp",
+        kind="prop",
+        dimensions=(0.35, 1.65, 0.35),
+        color=(218, 192, 132),
+        anchors={"beside": (0.4, 0.0, 0.0)},
+        notes="Standing floor lamp",
+    ),
     "actors.female_base": AssetSpec(
         key="actors.female_base",
         kind="actor",

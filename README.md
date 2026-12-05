@@ -38,14 +38,14 @@ cd prototype
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e .[dev]
-avfs validate examples\living_room_embrace.json
-avfs sample examples\living_room_embrace.json --actor maya --time 2.5
+avfs plan examples\quiet_reunion_screenplay.txt --title "The Quiet Reunion" --output examples\quiet_reunion.json
+avfs validate examples\quiet_reunion.json
+avfs sample examples\quiet_reunion.json --actor maya --time 2.5
 # Fast preview render (default: 480x270, 3 FPS, or --keyframes-only for 1 frame per shot)
-avfs render examples\living_room_embrace.json --output .\preview_frames --backend blender --mode preview --keyframes-only
+avfs render examples\quiet_reunion.json --output .\preview_frames --backend blender --mode preview --keyframes-only
 # Final film render (1280x720, 24 FPS, PNG sequence + MP4)
-avfs render examples\living_room_embrace.json --output .\final_frames --backend blender --mode final --mp4 .\final_frames\living_room_embrace.mp4
-avfs plan my_screenplay.txt --output planned_film.json
-avfs export-protocol examples\living_room_embrace.json
+avfs render examples\quiet_reunion.json --output .\final_frames --backend blender --mode final --mp4 .\final_frames\quiet_reunion.mp4
+avfs export-protocol examples\quiet_reunion.json
 pytest
 ```
 
@@ -90,6 +90,14 @@ Optional actor-execution adapters: SL, then UVW
 - [x] MVP-04: pose tracks, contact targets, gaze, quaternion SLERP, and camera tracks
 - [x] MVP-05: procedural 3D humanoid Armature, 10-action clip library (`idle`, `walk`, `turn`, `look_at`, `sit`, `stand_up`, `reach`, `hug`, `hold_hug`, `release_hug`), gaze/contacts/pose evaluation, and 24 FPS 1280×720 MP4 + PNG rendering
 - [x] MVP-06: smooth-skinned humanoid mesh, two-bone analytical arm IK, body-clearance contact constraints, foot locking, smoothstep action blending, preview/final render modes, and Screenplay-to-Performance Planner (`avfs plan`)
+- [x] MVP-07: Scene Asset Registry (`living_room_01`), semantic spatial relation resolver, 6-shot Camera Director, `StoryBeat` IR planner, and 31s end-to-end short drama (`quiet_reunion.json`) rendered to 24 FPS 720p MP4
+- [ ] MVP-08: LLM-backed `SemanticPlannerBackend`, Second Life / UVW live runtime bridge
+
+## Preview screenshots (`The Quiet Reunion`)
+
+| Establishing (`sofa` sit + `door` entrance) | Two-Shot (`living_room_01` fixed props) |
+|---|---|
+| ![Establishing](docs/images/reunion_establishing.png) | ![Two-Shot](docs/images/reunion_twoshot.png) |
 - [ ] MVP-06: optional SL adapter (protocol export bridge implemented via `avfs export-protocol`)
 - [ ] MVP-07: UVW adapter when its interface is available
 
