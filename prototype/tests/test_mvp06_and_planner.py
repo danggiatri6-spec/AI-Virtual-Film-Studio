@@ -72,3 +72,16 @@ def test_screenplay_planner_generates_valid_avfs_film():
     assert len(scene["shots"]) >= 5
     clips = {t["clip"] for a in scene["actors"] for t in a["action_tracks"]}
     assert {"turn", "walk", "hug", "hold_hug", "release_hug"}.issubset(clips)
+
+
+def test_screenplay_planner_parses_arbitrary_chinese_dialogue_speakers():
+    script = """    INT. LIVING ROOM - NIGHT
+    林晚：你还记得吗？
+    陈默：我从来没忘。
+    """
+    film = plan_screenplay(script, title="Dialogue Speaker Test", fps=24)
+    scene = film["scenes"][0]
+    assert len(scene["actors"]) == 2
+    dialogue_shots = [shot for shot in scene["shots"] if shot.get("dialogue")]
+    assert [shot["dialogue"] for shot in dialogue_shots] == ["你还记得吗？", "我从来没忘。"]
+    assert [shot["dialogue_speaker_id"] for shot in dialogue_shots] == ["林晚", "陈默"]
