@@ -1,4 +1,4 @@
-"""Optional Blender (bpy) renderer adapter with procedural humanoid Armature and MP4 export."""
+"""Optional Blender (bpy) renderer adapter with smooth-skinned humanoid Armature and preview/final modes."""
 from __future__ import annotations
 
 import json
@@ -48,17 +48,31 @@ def find_blender(explicit_path: str | None = None) -> str | None:
     return None
 
 
+def compute_representative_timestamps(scene: dict[str, Any]) -> list[float]:
+    """Select representative timestamps per shot without mutating film timing."""
+    duration = float(scene["duration"])
+    stamps: set[float] = set()
+    for shot in scene.get("shots", []):
+        s = float(shot.get("start", 0.0))
+        e = float(shot.get("end", duration))
+        stamps.add(round(s + (e - s) * 0.5, 4))
+    if not stamps:
+        stamps.add(round(duration * 0.5, 4))
+    return sorted(t for t in stamps if 0.0 <= t <= duration)
+
+
 def generate_blender_script(
     film: dict[str, Any],
     output_dir: str | Path,
     *,
     scene_id: str | None = None,
-    width: int = 1280,
-    height: int = 720,
+    width: int = 480,
+    height: int = 270,
     fps: float | None = None,
+    timestamps: list[float] | None = None,
     mp4_path: str | Path | None = None,
 ) -> str:
-    """Generate a self-contained Blender Python (bpy) script with procedural humanoid Armatures."""
+    """Generate a self-contained Blender Python (bpy) script with smooth-skinned humanoid Armatures."""
     scenes = film["scenes"]
     if scene_id is not None:
         scenes = [s for s in scenes if s["id"] == scene_id]
@@ -67,12 +81,17 @@ def generate_blender_script(
     scene = scenes[0]
 
     render_fps = float(fps if fps is not None else film["fps"])
-    total_frames = max(1, int(round(scene["duration"] * render_fps)))
     action_clips = film.get("action_clips")
 
+    if timestamps is not None:
+        sample_times = [max(0.0, min(float(scene["duration"]), float(t))) for t in timestamps]
+    else:
+        total_frames = max(1, int(round(scene["duration"] * render_fps)))
+        sample_times = [min(float(scene["duration"]), i / render_fps) for i in range(total_frames)]
+
     evaluated_frames = [
-        evaluate_scene(scene, min(float(scene["duration"]), i / render_fps), action_clips=action_clips)
-        for i in range(total_frames)
+        evaluate_scene(scene, t, action_clips=action_clips)
+        for t in sample_times
     ]
     prop_specs = {
         p["id"]: {
@@ -92,7 +111,7 @@ def generate_blender_script(
     payload = {
         "output_dir": str(Path(output_dir).resolve()),
         "mp4_path": str(Path(mp4_path).resolve()) if mp4_path else None,
-        "fps": int(round(render_fps)),
+        "fps": max(1, int(round(render_fps))),
         "width": width,
         "height": height,
         "frames": evaluated_frames,
@@ -100,16 +119,16 @@ def generate_blender_script(
         "actor_specs": actor_specs,
     }
 
-    return f'''"""Auto-generated deterministic Blender script for AVFS (procedural humanoid + Armature)."""
+    return f'''"""Auto-generated deterministic Blender script for AVFS (smooth-skinned humanoid + Armature)."""
 import json
 import math
 import bpy
+import bmesh
 from mathutils import Euler, Vector
 
 DATA = json.loads({json.dumps(json.dumps(payload))})
 
 def to_blender_pos(pos):
-    # AVFS is Y-up (x, y, z) -> Blender Z-up (x, -z, y)
     return (pos[0], -pos[2], pos[1])
 
 def to_blender_rot_euler(rot_deg):
@@ -126,14 +145,18 @@ DOWNWARD_BONES = {{
 def bone_euler(bone_name, rot_deg):
     rx, ry, rz = (math.radians(a) for a in rot_deg)
     if bone_name in DOWNWARD_BONES:
-        # Downward bones have +Y pointing -Z_world, so negate X/Y to match AVFS pitch/yaw
-        return Euler((-rx, -ry, rz), "XYZ")
+        return Euler((rx, -ry, rz), "XYZ")
     return Euler((rx, ry, rz), "XYZ")
+
+def make_mat(name, rgba):
+    mat = bpy.data.materials.new(name)
+    mat.diffuse_color = rgba
+    return mat
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.engine = "BLENDER_WORKBENCH"
-scene.display.shading.color_type = "OBJECT"
+scene.display.shading.color_type = "MATERIAL"
 scene.display.shading.light = "STUDIO"
 scene.render.resolution_x = DATA["width"]
 scene.render.resolution_y = DATA["height"]
@@ -146,7 +169,7 @@ scene.frame_end = len(DATA["frames"]) - 1
 bpy.ops.mesh.primitive_plane_add(size=10.0, location=(0.0, 0.0, 0.0))
 floor = bpy.context.active_object
 floor.name = "set_floor"
-floor.color = (0.78, 0.77, 0.74, 1.0)
+floor.data.materials.append(make_mat("mat_floor", (0.76, 0.75, 0.72, 1.0)))
 
 # Props (fixed across shots)
 for prop in DATA["frames"][0]["props"]:
@@ -160,35 +183,69 @@ for prop in DATA["frames"][0]["props"]:
     obj.scale = (w, d, h)
     obj.rotation_euler = to_blender_rot_euler(rot)
     c = spec["color"]
-    obj.color = (c[0], c[1], c[2], 1.0)
+    obj.data.materials.append(make_mat(f"mat_prop_{{prop['id']}}", (c[0], c[1], c[2], 1.0)))
 
-def attach_part(arm_obj, bone_name, kind, name, loc_local, scale_xyz, color_rgba):
-    if kind == "sphere":
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.5, location=(0, 0, 0))
-    else:
-        bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.5, depth=1.0, location=(0, 0, 0))
-    part = bpy.context.active_object
-    part.name = name
-    part.scale = scale_xyz
-    part.color = color_rgba
-    part.parent = arm_obj
-    part.parent_type = "BONE"
-    part.parent_bone = bone_name
-    part.location = loc_local
-    if kind == "cylinder":
-        # Align cylinder Z-axis with Blender bone Y-axis
-        part.rotation_euler = (math.pi * 0.5, 0.0, 0.0)
-    return part
+def add_lofted_tube(bm, rings, mat_idx, segs=12, cap_ends=True):
+    """Build a smooth lofted tube from [(center_vec, rx, ry, weights_dict), ...]."""
+    ring_verts = []
+    vert_weights = []
+    for center, rx, ry, wdict in rings:
+        ring = []
+        for k in range(segs):
+            ang = 2.0 * math.pi * k / segs
+            v = bm.verts.new((center[0] + rx * math.cos(ang), center[1] + ry * math.sin(ang), center[2]))
+            ring.append(v)
+            vert_weights.append((v, wdict))
+        ring_verts.append(ring)
 
-def build_humanoid(actor_id, spec):
+    for r0, r1 in zip(ring_verts, ring_verts[1:]):
+        for k in range(segs):
+            kn = (k + 1) % segs
+            f = bm.faces.new((r0[k], r0[kn], r1[kn], r1[k]))
+            f.material_index = mat_idx
+
+    if cap_ends and len(ring_verts) >= 2:
+        f0 = bm.faces.new(list(reversed(ring_verts[0])))
+        f0.material_index = mat_idx
+        f1 = bm.faces.new(ring_verts[-1])
+        f1.material_index = mat_idx
+    return vert_weights
+
+def add_uv_sphere(bm, center, rx, ry, rz, wdict, mat_idx, segs=14, rings=8):
+    verts_grid = []
+    vert_weights = []
+    top = bm.verts.new((center[0], center[1], center[2] + rz))
+    bot = bm.verts.new((center[0], center[1], center[2] - rz))
+    vert_weights.append((top, wdict))
+    vert_weights.append((bot, wdict))
+    for i in range(1, rings):
+        phi = math.pi * i / rings
+        z = center[2] + rz * math.cos(phi)
+        r_scale = math.sin(phi)
+        row = []
+        for j in range(segs):
+            th = 2.0 * math.pi * j / segs
+            v = bm.verts.new((center[0] + rx * r_scale * math.cos(th), center[1] + ry * r_scale * math.sin(th), z))
+            row.append(v)
+            vert_weights.append((v, wdict))
+        verts_grid.append(row)
+    for j in range(segs):
+        jn = (j + 1) % segs
+        f = bm.faces.new((top, verts_grid[0][j], verts_grid[0][jn]))
+        f.material_index = mat_idx
+        f2 = bm.faces.new((bot, verts_grid[-1][jn], verts_grid[-1][j]))
+        f2.material_index = mat_idx
+    for r0, r1 in zip(verts_grid, verts_grid[1:]):
+        for j in range(segs):
+            jn = (j + 1) % segs
+            f = bm.faces.new((r0[j], r1[j], r1[jn], r0[jn]))
+            f.material_index = mat_idx
+    return vert_weights
+
+def build_smooth_humanoid(actor_id, spec):
     _, h, _ = spec["dimensions"]
     s = h / 1.72
     c = spec["color"]
-    skin = (0.88, 0.74, 0.65, 1.0)
-    cloth = (c[0], c[1], c[2], 1.0)
-    pants = (max(0.05, c[0] * 0.55), max(0.05, c[1] * 0.55), max(0.05, c[2] * 0.65), 1.0)
-    shoe = (0.18, 0.18, 0.20, 1.0)
-    hair = (0.18, 0.14, 0.12, 1.0)
 
     arm_data = bpy.data.armatures.new(f"rig_{{actor_id}}")
     arm_obj = bpy.data.objects.new(f"actor_{{actor_id}}", arm_data)
@@ -210,7 +267,7 @@ def build_humanoid(actor_id, spec):
     spine = add_bone("spine", (0, 0, 1.02), (0, 0, 1.22), pelvis)
     chest = add_bone("chest", (0, 0, 1.22), (0, 0, 1.44), spine)
     neck = add_bone("neck", (0, 0, 1.44), (0, 0, 1.54), chest)
-    head = add_bone("head", (0, 0, 1.54), (0, 0, 1.74), neck)
+    add_bone("head", (0, 0, 1.54), (0, 0, 1.74), neck)
 
     sh_l = add_bone("shoulder_l", (0.06, 0, 1.40), (0.19, 0, 1.40), chest)
     ua_l = add_bone("upper_arm_l", (0.19, 0, 1.40), (0.19, 0, 1.12), sh_l)
@@ -232,27 +289,89 @@ def build_humanoid(actor_id, spec):
 
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    # Procedural humanoid body segments attached to bones
-    attach_part(arm_obj, "pelvis", "cylinder", f"{{actor_id}}_pelvis", (0, -0.06 * s, 0), (0.28 * s, 0.19 * s, 0.16 * s), pants)
-    attach_part(arm_obj, "spine", "cylinder", f"{{actor_id}}_spine", (0, -0.10 * s, 0), (0.26 * s, 0.18 * s, 0.22 * s), cloth)
-    attach_part(arm_obj, "chest", "cylinder", f"{{actor_id}}_chest", (0, -0.11 * s, 0), (0.32 * s, 0.21 * s, 0.24 * s), cloth)
-    attach_part(arm_obj, "neck", "cylinder", f"{{actor_id}}_neck", (0, -0.05 * s, 0), (0.10 * s, 0.10 * s, 0.12 * s), skin)
-    attach_part(arm_obj, "head", "sphere", f"{{actor_id}}_head", (0, -0.10 * s, 0), (0.19 * s, 0.21 * s, 0.22 * s), skin)
-    attach_part(arm_obj, "head", "sphere", f"{{actor_id}}_hair", (0, -0.06 * s, 0.02 * s), (0.20 * s, 0.22 * s, 0.17 * s), hair)
+    # Build unified smooth-skinned mesh
+    bm = bmesh.new()
+    all_weights = []
 
-    for side in ("l", "r"):
-        attach_part(arm_obj, f"upper_arm_{{side}}", "cylinder", f"{{actor_id}}_ua_{{side}}", (0, -0.14 * s, 0), (0.095 * s, 0.095 * s, 0.28 * s), cloth)
-        attach_part(arm_obj, f"forearm_{{side}}", "cylinder", f"{{actor_id}}_fa_{{side}}", (0, -0.13 * s, 0), (0.08 * s, 0.08 * s, 0.26 * s), skin)
-        attach_part(arm_obj, f"hand_{{side}}", "sphere", f"{{actor_id}}_hand_{{side}}", (0, -0.06 * s, 0), (0.075 * s, 0.055 * s, 0.12 * s), skin)
-        attach_part(arm_obj, f"thigh_{{side}}", "cylinder", f"{{actor_id}}_thigh_{{side}}", (0, -0.21 * s, 0), (0.14 * s, 0.14 * s, 0.42 * s), pants)
-        attach_part(arm_obj, f"shin_{{side}}", "cylinder", f"{{actor_id}}_shin_{{side}}", (0, -0.20 * s, 0), (0.11 * s, 0.11 * s, 0.40 * s), pants)
-        attach_part(arm_obj, f"foot_{{side}}", "sphere", f"{{actor_id}}_foot_{{side}}", (0, -0.07 * s, 0), (0.095 * s, 0.20 * s, 0.08 * s), shoe)
+    # Material indices: 0=cloth, 1=pants, 2=skin, 3=hair, 4=shoe
+    # Torso loft (pelvis -> spine -> chest -> neck)
+    all_weights.extend(add_lofted_tube(bm, [
+        ((0, 0, 0.88 * s), 0.145 * s, 0.105 * s, {{"pelvis": 1.0}}),
+        ((0, 0, 1.00 * s), 0.140 * s, 0.100 * s, {{"pelvis": 0.65, "spine": 0.35}}),
+        ((0, 0, 1.14 * s), 0.130 * s, 0.095 * s, {{"spine": 0.75, "chest": 0.25}}),
+        ((0, 0, 1.28 * s), 0.160 * s, 0.110 * s, {{"chest": 0.85, "spine": 0.15}}),
+        ((0, 0, 1.43 * s), 0.155 * s, 0.105 * s, {{"chest": 0.85, "neck": 0.15}}),
+    ], mat_idx=0))
 
+    # Neck
+    all_weights.extend(add_lofted_tube(bm, [
+        ((0, 0, 1.42 * s), 0.055 * s, 0.055 * s, {{"chest": 0.4, "neck": 0.6}}),
+        ((0, 0, 1.54 * s), 0.050 * s, 0.050 * s, {{"neck": 0.7, "head": 0.3}}),
+    ], mat_idx=2))
+
+    # Head + hair
+    all_weights.extend(add_uv_sphere(bm, (0, 0, 1.64 * s), 0.095 * s, 0.105 * s, 0.115 * s, {{"head": 1.0}}, mat_idx=2))
+    all_weights.extend(add_uv_sphere(bm, (0, 0.015 * s, 1.67 * s), 0.100 * s, 0.108 * s, 0.095 * s, {{"head": 1.0}}, mat_idx=3))
+
+    # Arms (left & right)
+    for side, sx in (("l", 1.0), ("r", -1.0)):
+        all_weights.extend(add_lofted_tube(bm, [
+            ((0.15 * sx * s, 0, 1.40 * s), 0.052 * s, 0.052 * s, {{f"shoulder_{{side}}": 0.7, f"upper_arm_{{side}}": 0.3}}),
+            ((0.19 * sx * s, 0, 1.32 * s), 0.048 * s, 0.048 * s, {{f"upper_arm_{{side}}": 1.0}}),
+            ((0.19 * sx * s, 0, 1.14 * s), 0.042 * s, 0.042 * s, {{f"upper_arm_{{side}}": 0.55, f"forearm_{{side}}": 0.45}}),
+        ], mat_idx=0))
+        all_weights.extend(add_lofted_tube(bm, [
+            ((0.19 * sx * s, 0, 1.12 * s), 0.040 * s, 0.040 * s, {{f"forearm_{{side}}": 0.85, f"upper_arm_{{side}}": 0.15}}),
+            ((0.19 * sx * s, 0, 0.90 * s), 0.033 * s, 0.033 * s, {{f"forearm_{{side}}": 0.85, f"hand_{{side}}": 0.15}}),
+            ((0.19 * sx * s, 0, 0.86 * s), 0.030 * s, 0.025 * s, {{f"hand_{{side}}": 0.8, f"forearm_{{side}}": 0.2}}),
+        ], mat_idx=2))
+        all_weights.extend(add_uv_sphere(bm, (0.19 * sx * s, 0, 0.80 * s), 0.038 * s, 0.028 * s, 0.062 * s, {{f"hand_{{side}}": 1.0}}, mat_idx=2))
+
+    # Legs (left & right)
+    for side, sx in (("l", 1.0), ("r", -1.0)):
+        all_weights.extend(add_lofted_tube(bm, [
+            ((0.10 * sx * s, 0, 0.90 * s), 0.075 * s, 0.075 * s, {{"pelvis": 0.35, f"thigh_{{side}}": 0.65}}),
+            ((0.10 * sx * s, 0, 0.68 * s), 0.068 * s, 0.068 * s, {{f"thigh_{{side}}": 1.0}}),
+            ((0.10 * sx * s, 0, 0.48 * s), 0.056 * s, 0.056 * s, {{f"thigh_{{side}}": 0.5, f"shin_{{side}}": 0.5}}),
+            ((0.10 * sx * s, 0, 0.28 * s), 0.050 * s, 0.050 * s, {{f"shin_{{side}}": 1.0}}),
+            ((0.10 * sx * s, 0, 0.08 * s), 0.040 * s, 0.040 * s, {{f"shin_{{side}}": 0.6, f"foot_{{side}}": 0.4}}),
+        ], mat_idx=1))
+        all_weights.extend(add_uv_sphere(bm, (0.10 * sx * s, -0.05 * s, 0.04 * s), 0.048 * s, 0.105 * s, 0.040 * s, {{f"foot_{{side}}": 1.0}}, mat_idx=4))
+
+    mesh_data = bpy.data.meshes.new(f"mesh_{{actor_id}}")
+    bm.to_mesh(mesh_data)
+    # Assign vertex indices before freeing bm
+    bm.verts.ensure_lookup_table()
+    indexed_weights = [(v.index, wdict) for v, wdict in all_weights]
+    bm.free()
+
+    for p in mesh_data.polygons:
+        p.use_smooth = True
+
+    mesh_obj = bpy.data.objects.new(f"mesh_{{actor_id}}", mesh_data)
+    scene.collection.objects.link(mesh_obj)
+
+    mesh_data.materials.append(make_mat(f"{{actor_id}}_cloth", (c[0], c[1], c[2], 1.0)))
+    mesh_data.materials.append(make_mat(f"{{actor_id}}_pants", (max(0.05, c[0] * 0.55), max(0.05, c[1] * 0.55), max(0.05, c[2] * 0.65), 1.0)))
+    mesh_data.materials.append(make_mat(f"{{actor_id}}_skin", (0.88, 0.74, 0.65, 1.0)))
+    mesh_data.materials.append(make_mat(f"{{actor_id}}_hair", (0.18, 0.14, 0.12, 1.0)))
+    mesh_data.materials.append(make_mat(f"{{actor_id}}_shoe", (0.18, 0.18, 0.20, 1.0)))
+
+    for b in arm_data.bones:
+        mesh_obj.vertex_groups.new(name=b.name)
+    for v_idx, wdict in indexed_weights:
+        for bname, weight in wdict.items():
+            if bname in mesh_obj.vertex_groups:
+                mesh_obj.vertex_groups[bname].add([v_idx], weight, "REPLACE")
+
+    mod = mesh_obj.modifiers.new("Armature", "ARMATURE")
+    mod.object = arm_obj
+    mesh_obj.parent = arm_obj
     return arm_obj
 
 actor_rigs = {{}}
 for actor in DATA["frames"][0]["actors"]:
-    actor_rigs[actor["id"]] = build_humanoid(actor["id"], DATA["actor_specs"][actor["id"]])
+    actor_rigs[actor["id"]] = build_smooth_humanoid(actor["id"], DATA["actor_specs"][actor["id"]])
 
 # Camera
 cam_data = bpy.data.cameras.new("AVFSCamera")
@@ -321,9 +440,10 @@ def render_with_blender(
     output_dir: str | Path,
     *,
     scene_id: str | None = None,
-    width: int = 1280,
-    height: int = 720,
+    width: int = 480,
+    height: int = 270,
     fps: float | None = None,
+    timestamps: list[float] | None = None,
     blender_path: str | None = None,
     mp4_path: str | Path | None = None,
 ) -> dict[str, Any]:
@@ -344,6 +464,7 @@ def render_with_blender(
             width=width,
             height=height,
             fps=fps,
+            timestamps=timestamps,
             mp4_path=mp4_path,
         ),
         encoding="utf-8",

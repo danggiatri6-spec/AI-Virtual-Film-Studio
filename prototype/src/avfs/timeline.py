@@ -5,6 +5,7 @@ import math
 from typing import Any
 
 from .actions import ACTION_LIBRARY, evaluate_action_clip
+from .ik import apply_contact_clearance, compute_foot_locking, solve_two_bone_arm_ik
 
 _DEFAULTS = {
     "position": [0.0, 0.0, 0.0],
@@ -152,9 +153,11 @@ def _sample_action_tracks(
         blend_in = float(track.get("blend_in", 0.0))
         blend_out = float(track.get("blend_out", 0.0))
         if blend_in > 0 and (time_seconds - start) < blend_in:
-            weight = min(weight, (time_seconds - start) / blend_in)
+            u = max(0.0, min(1.0, (time_seconds - start) / blend_in))
+            weight = min(weight, u * u * (3.0 - 2.0 * u))
         if blend_out > 0 and (end - time_seconds) < blend_out:
-            weight = min(weight, (end - time_seconds) / blend_out)
+            u = max(0.0, min(1.0, (end - time_seconds) / blend_out))
+            weight = min(weight, u * u * (3.0 - 2.0 * u))
 
         active.append(
             {
@@ -234,8 +237,9 @@ def _world_to_local_dir(world_delta: list[float], actor_rot_deg: list[float]) ->
 def _apply_gaze_and_contacts(
     perf: dict[str, Any],
     targets: dict[str, list[float]],
+    actor_ids: set[str],
 ) -> None:
-    """Resolve gaze and contact targets into head/neck and arm bone rotations."""
+    """Resolve gaze (coordinated with torso), two-bone arm IK contacts, and foot locking."""
     final_pose: dict[str, dict[str, list[float]]] = perf["final_pose"]
     root_pos = perf["transform"]["position"]
     root_rot = perf["transform"]["rotation"]
@@ -250,11 +254,13 @@ def _apply_gaze_and_contacts(
             delta = [tgt_pos[i] - head_pos[i] for i in range(3)]
             lx, ly, lz = _world_to_local_dir(delta, root_rot)
             horiz = max(1e-4, math.sqrt(lx * lx + lz * lz))
-            yaw_deg = max(-65.0, min(65.0, math.degrees(math.atan2(lx, lz))))
+            yaw_deg = max(-75.0, min(75.0, math.degrees(math.atan2(lx, lz))))
             pitch_deg = max(-35.0, min(35.0, -math.degrees(math.atan2(ly, horiz))))
             gaze_overlay = {
-                "neck": {"rotation": [pitch_deg * 0.35, yaw_deg * 0.35, 0.0]},
-                "head": {"rotation": [pitch_deg * 0.65, yaw_deg * 0.65, 0.0]},
+                "spine": {"rotation": [0.0, yaw_deg * 0.12, 0.0]},
+                "chest": {"rotation": [0.0, yaw_deg * 0.18, 0.0]},
+                "neck": {"rotation": [pitch_deg * 0.35, yaw_deg * 0.25, 0.0]},
+                "head": {"rotation": [pitch_deg * 0.65, yaw_deg * 0.45, 0.0]},
             }
             final_pose = _blend_bone_pose_into(final_pose, gaze_overlay, weight * 0.85)
 
@@ -265,22 +271,36 @@ def _apply_gaze_and_contacts(
             continue
         weight = float(contact.get("weight", 1.0))
         effector = contact["effector"]
-        shoulder_pos = [root_pos[0], root_pos[1] + 1.35, root_pos[2]]
-        delta = [tgt_pos[i] - shoulder_pos[i] for i in range(3)]
-        lx, ly, lz = _world_to_local_dir(delta, root_rot)
-        horiz = max(1e-4, math.sqrt(lx * lx + lz * lz))
-        yaw_deg = max(-55.0, min(55.0, math.degrees(math.atan2(lx, lz))))
-        pitch_deg = max(25.0, min(95.0, 68.0 - math.degrees(math.atan2(ly, horiz))))
+        is_actor_target = tgt_id in actor_ids
+
+        # Shoulder height in world space (~1.38m)
         overlay: dict[str, dict[str, list[float]]] = {}
         if effector in ("left_hand", "both_hands"):
-            overlay["upper_arm_l"] = {"rotation": [pitch_deg, max(-45.0, min(25.0, yaw_deg - 24.0)), -12.0]}
-            overlay["forearm_l"] = {"rotation": [64.0, 0.0, 18.0]}
+            eff_tgt = (
+                apply_contact_clearance(root_pos, [tgt_pos[0], root_pos[1] + 1.32, tgt_pos[2]], min_radius=0.22, lateral_sign=1.0)
+                if is_actor_target
+                else tgt_pos
+            )
+            sh_l = [root_pos[0], root_pos[1] + 1.38, root_pos[2]]
+            local_d = _world_to_local_dir([eff_tgt[i] - sh_l[i] for i in range(3)], root_rot)
+            ik_l = solve_two_bone_arm_ik(local_d, side="l")
+            overlay["upper_arm_l"] = {"rotation": ik_l["upper_arm"]}
+            overlay["forearm_l"] = {"rotation": ik_l["forearm"]}
         if effector in ("right_hand", "both_hands"):
-            overlay["upper_arm_r"] = {"rotation": [pitch_deg, max(-25.0, min(45.0, yaw_deg + 24.0)), 12.0]}
-            overlay["forearm_r"] = {"rotation": [64.0, 0.0, -18.0]}
+            eff_tgt = (
+                apply_contact_clearance(root_pos, [tgt_pos[0], root_pos[1] + 1.32, tgt_pos[2]], min_radius=0.22, lateral_sign=-1.0)
+                if is_actor_target
+                else tgt_pos
+            )
+            sh_r = [root_pos[0], root_pos[1] + 1.38, root_pos[2]]
+            local_d = _world_to_local_dir([eff_tgt[i] - sh_r[i] for i in range(3)], root_rot)
+            ik_r = solve_two_bone_arm_ik(local_d, side="r")
+            overlay["upper_arm_r"] = {"rotation": ik_r["upper_arm"]}
+            overlay["forearm_r"] = {"rotation": ik_r["forearm"]}
         if overlay:
-            final_pose = _blend_bone_pose_into(final_pose, overlay, weight * 0.65)
+            final_pose = _blend_bone_pose_into(final_pose, overlay, weight * 0.75)
 
+    perf["foot_lock"] = compute_foot_locking(final_pose, perf.get("active_clips", []))
     perf["final_pose"] = final_pose
 
 
@@ -421,8 +441,9 @@ def evaluate_scene(
         pos = a["transform"]["position"]
         targets[a["id"]] = [pos[0], pos[1] + 1.55, pos[2]]
 
+    actor_id_set = {a["id"] for a in actors}
     for a in actors:
-        _apply_gaze_and_contacts(a, targets)
+        _apply_gaze_and_contacts(a, targets, actor_id_set)
 
     return {
         "scene_id": scene["id"],

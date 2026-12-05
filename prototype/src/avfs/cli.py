@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from .film import FilmFormatError, load_film
+from .planner import plan_screenplay
 from .protocol import export_actor_commands
 from .render import render_scene
 from .timeline import sample_actor
@@ -26,14 +27,16 @@ def main(argv: list[str] | None = None) -> None:
     sample.add_argument("--actor", required=True)
     sample.add_argument("--time", type=float, required=True)
 
-    render = commands.add_parser("render", help="render a deterministic greybox preview")
+    render = commands.add_parser("render", help="render a deterministic preview or final film")
     render.add_argument("film")
     render.add_argument("--scene")
     render.add_argument("--output", required=True, help="output directory for rendered frames")
     render.add_argument("--backend", choices=["auto", "software", "blender"], default="auto")
-    render.add_argument("--width", type=int, default=640)
-    render.add_argument("--height", type=int, default=360)
+    render.add_argument("--mode", choices=["preview", "final"], default="preview")
+    render.add_argument("--width", type=int, default=None)
+    render.add_argument("--height", type=int, default=None)
     render.add_argument("--fps", type=float, default=None)
+    render.add_argument("--keyframes-only", action="store_true", help="render representative shot keyframes only (preview mode)")
     render.add_argument("--blender-path", default=None)
     render.add_argument("--mp4", default=None, help="optional MP4 output path (Blender backend)")
     render.add_argument("--no-hud", action="store_true")
@@ -43,8 +46,25 @@ def main(argv: list[str] | None = None) -> None:
     proto.add_argument("--scene")
     proto.add_argument("--output", help="optional output JSON file")
 
+    plan = commands.add_parser("plan", help="convert a natural-language screenplay into an AVFS film JSON")
+    plan.add_argument("screenplay", help="path to screenplay text file")
+    plan.add_argument("--title", default="Planned Scene")
+    plan.add_argument("--fps", type=int, default=24)
+    plan.add_argument("--output", help="optional output JSON file")
+
     args = parser.parse_args(argv)
     try:
+        if args.command == "plan":
+            text = Path(args.screenplay).read_text(encoding="utf-8")
+            planned = plan_screenplay(text, title=args.title, fps=args.fps)
+            payload = json.dumps(planned, indent=2)
+            if args.output:
+                Path(args.output).write_text(payload, encoding="utf-8")
+                print(f"Wrote planned film to {args.output}")
+            else:
+                print(payload)
+            return
+
         film = load_film(args.film)
         if args.command == "validate":
             print(f"OK: {film.get('title', 'Untitled')} ({len(film['scenes'])} scene(s))")
@@ -56,9 +76,11 @@ def main(argv: list[str] | None = None) -> None:
                 args.output,
                 scene_id=args.scene,
                 backend=args.backend,
+                mode=args.mode,
                 width=args.width,
                 height=args.height,
                 fps=args.fps,
+                keyframes_only=args.keyframes_only,
                 blender_path=args.blender_path,
                 hud=not args.no_hud,
                 mp4_path=args.mp4,
@@ -103,7 +125,7 @@ def main(argv: list[str] | None = None) -> None:
                     )
                     return
         raise FilmFormatError(f"Actor '{args.actor}' not found.")
-    except (FilmFormatError, ValueError, RuntimeError) as exc:
+    except (FilmFormatError, ValueError, RuntimeError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
 

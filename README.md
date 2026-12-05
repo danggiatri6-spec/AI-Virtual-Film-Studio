@@ -40,7 +40,11 @@ py -3.12 -m venv .venv
 python -m pip install -e .[dev]
 avfs validate examples\living_room_embrace.json
 avfs sample examples\living_room_embrace.json --actor maya --time 2.5
-avfs render examples\living_room_embrace.json --output .\out_frames --backend blender --fps 24 --width 1280 --height 720 --mp4 .\out_frames\living_room_embrace.mp4
+# Fast preview render (default: 480x270, 3 FPS, or --keyframes-only for 1 frame per shot)
+avfs render examples\living_room_embrace.json --output .\preview_frames --backend blender --mode preview --keyframes-only
+# Final film render (1280x720, 24 FPS, PNG sequence + MP4)
+avfs render examples\living_room_embrace.json --output .\final_frames --backend blender --mode final --mp4 .\final_frames\living_room_embrace.mp4
+avfs plan my_screenplay.txt --output planned_film.json
 avfs export-protocol examples\living_room_embrace.json
 pytest
 ```
@@ -85,6 +89,7 @@ Optional actor-execution adapters: SL, then UVW
 - [x] MVP-03: deterministic greybox preview renderer (built-in software 3D + optional Blender `bpy` adapter)
 - [x] MVP-04: pose tracks, contact targets, gaze, quaternion SLERP, and camera tracks
 - [x] MVP-05: procedural 3D humanoid Armature, 10-action clip library (`idle`, `walk`, `turn`, `look_at`, `sit`, `stand_up`, `reach`, `hug`, `hold_hug`, `release_hug`), gaze/contacts/pose evaluation, and 24 FPS 1280×720 MP4 + PNG rendering
+- [x] MVP-06: smooth-skinned humanoid mesh, two-bone analytical arm IK, body-clearance contact constraints, foot locking, smoothstep action blending, preview/final render modes, and Screenplay-to-Performance Planner (`avfs plan`)
 - [ ] MVP-06: optional SL adapter (protocol export bridge implemented via `avfs export-protocol`)
 - [ ] MVP-07: UVW adapter when its interface is available
 

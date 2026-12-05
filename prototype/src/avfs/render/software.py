@@ -368,9 +368,10 @@ def render_with_software(
     output_dir: str | Path,
     *,
     scene_id: str | None = None,
-    width: int = 640,
-    height: int = 360,
+    width: int = 480,
+    height: int = 270,
     fps: float | None = None,
+    timestamps: list[float] | None = None,
     hud: bool = True,
 ) -> dict[str, Any]:
     """Render a scene to a deterministic PNG sequence using the software 3D renderer."""
@@ -385,12 +386,15 @@ def render_with_software(
     scene = scenes[0]
 
     render_fps = float(fps if fps is not None else film["fps"])
-    total_frames = max(1, int(round(scene["duration"] * render_fps)))
     action_clips = film.get("action_clips")
+    if timestamps is not None:
+        sample_times = [max(0.0, min(float(scene["duration"]), float(t))) for t in timestamps]
+    else:
+        total_frames = max(1, int(round(scene["duration"] * render_fps)))
+        sample_times = [min(float(scene["duration"]), idx / render_fps) for idx in range(total_frames)]
 
     frame_paths: list[str] = []
-    for idx in range(total_frames):
-        t = min(float(scene["duration"]), idx / render_fps)
+    for idx, t in enumerate(sample_times):
         state = evaluate_scene(scene, t, action_clips=action_clips)
         rgb = render_frame_rgb(state, width=width, height=height, frame_index=idx, hud=hud)
         frame_file = out / f"frame_{idx:04d}.png"
