@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .assets import UnifiedAssetRegistry
 from .film import FilmFormatError, validate_film
 
 _ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
@@ -261,18 +262,41 @@ def load_effective_film(projects_root: str | Path, project_id: str) -> dict[str,
         if merged_clips:
             film["action_clips"] = merged_clips
 
-        # Inherit shared actor asset defaults if an episode actor omits `asset`
+        # Inherit shared references without mutating series.json
+        shared_refs = copy.deepcopy(lib.get("references", {}))
+        if isinstance(shared_refs, dict) and shared_refs:
+            local_refs = copy.deepcopy(film.get("references", {}))
+            if isinstance(local_refs, dict):
+                film["references"] = {**shared_refs, **local_refs}
+
+        # Inherit shared actors, props, and sets into scenes (episode local overrides win)
         shared_actors = lib.get("actors", {})
+        shared_props = lib.get("props", {})
+        shared_sets = lib.get("sets", {})
         for scene in film.get("scenes", []):
+            if "set" not in scene and scene.get("id") in shared_sets:
+                scene["set"] = copy.deepcopy(shared_sets[scene["id"]])
+            if isinstance(shared_props, dict) and shared_props:
+                existing_prop_ids = {p.get("id") for p in scene.get("props", [])}
+                for pid, pdef in shared_props.items():
+                    if pid not in existing_prop_ids and isinstance(pdef, dict):
+                        scene.setdefault("props", []).append(copy.deepcopy({"id": pid, **pdef}))
             for actor in scene.get("actors", []):
                 aid = actor.get("id")
                 if "asset" not in actor and aid in shared_actors and "asset" in shared_actors[aid]:
                     actor["asset"] = copy.deepcopy(shared_actors[aid]["asset"])
                 if "display_name" not in actor and aid in shared_actors and "display_name" in shared_actors[aid]:
                     actor["display_name"] = copy.deepcopy(shared_actors[aid]["display_name"])
+                if "reference_set_id" not in actor and aid in shared_actors and "reference_set_id" in shared_actors[aid]:
+                    actor["reference_set_id"] = copy.deepcopy(shared_actors[aid]["reference_set_id"])
 
     validate_film(film)
     return film
+
+
+def get_project_asset_registry(projects_root: str | Path) -> UnifiedAssetRegistry:
+    """Return the shared UnifiedAssetRegistry rooted at projects_root."""
+    return UnifiedAssetRegistry(projects_root)
 
 
 def save_film(

@@ -6,6 +6,7 @@ and `avfs.render` with strict project-root path sandboxing and optimistic revisi
 """
 from __future__ import annotations
 
+from dataclasses import asdict
 import copy
 import os
 import struct
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from . import project
+from .assets import UnifiedAssetRegistry
 from .film import FilmFormatError, validate_film as _validate_film
 from .incremental import render_incremental_shots
 from .planner import plan_screenplay
@@ -367,6 +369,77 @@ def render_final_film(
     return render_scene(film, out, backend=backend, mode="final", width=width, height=height, fps=fps, mp4_path=mp4)
 
 
+# ---------------------------------------------------------------------------
+# Unified Asset Registry MCP Tools (MVP-11.5)
+# ---------------------------------------------------------------------------
+
+
+def _asset_reg() -> UnifiedAssetRegistry:
+    return project.get_project_asset_registry(_root())
+
+
+def register_asset(
+    *,
+    asset_type: str,
+    name: str,
+    asset_id: str | None = None,
+    description: str = "",
+    source_path: str | None = None,
+    media_type: str | None = None,
+    metadata: dict[str, Any] | None = None,
+    tags: list[str] | None = None,
+    source: str = "manual",
+    allow_new_version: bool = False,
+) -> dict[str, Any]:
+    """Register a physical or logical asset in the unified project asset registry."""
+    asset, is_dup = _asset_reg().register_asset(
+        asset_type=asset_type,
+        name=name,
+        asset_id=asset_id,
+        description=description,
+        source_path=source_path,
+        media_type=media_type,
+        metadata=metadata,
+        tags=tags,
+        source=source,
+        allow_new_version=allow_new_version,
+    )
+    return {"asset": asdict(asset), "duplicate": is_dup}
+
+
+def get_asset(asset_id: str, *, version: int | None = None) -> dict[str, Any]:
+    """Retrieve a registered asset by ID (and optional version)."""
+    return asdict(_asset_reg().get_asset(asset_id, version=version))
+
+
+def list_assets(*, asset_type: str | None = None, tag: str | None = None) -> dict[str, Any]:
+    """List registered assets, optionally filtered by asset_type or tag."""
+    items = [asdict(a) for a in _asset_reg().list_assets(asset_type=asset_type, tag=tag)]
+    return {"count": len(items), "assets": items}
+
+
+def search_assets(
+    query: str = "",
+    *,
+    asset_type: str | None = None,
+    tags: list[str] | None = None,
+) -> dict[str, Any]:
+    """Search registered assets by query, asset_type, and tags."""
+    items = [asdict(a) for a in _asset_reg().search_assets(query, asset_type=asset_type, tags=tags)]
+    return {"count": len(items), "assets": items}
+
+
+def validate_asset(asset_id: str, *, version: int | None = None) -> dict[str, Any]:
+    """Verify asset existence, sandbox boundaries, and SHA-256 integrity."""
+    return _asset_reg().verify_asset(asset_id, version=version)
+
+
+def get_asset_versions(asset_id: str) -> dict[str, Any]:
+    """List all recorded versions of an asset."""
+    versions = [asdict(v) for v in _asset_reg().get_asset_versions(asset_id)]
+    return {"asset_id": asset_id, "versions": versions}
+
+
 def build_server(projects_root: str | Path | None = None):
     """Build a FastMCP server exposing all 3D Cel Studio tools (requires `mcp>=1.9`)."""
     from mcp.server.fastmcp import FastMCP
@@ -389,6 +462,12 @@ def build_server(projects_root: str | Path | None = None):
         (render_shot, "render_shot"),
         (render_final_film, "render_final_film"),
         (import_screenplay, "import_screenplay"),
+        (register_asset, "register_asset"),
+        (get_asset, "get_asset"),
+        (list_assets, "list_assets"),
+        (search_assets, "search_assets"),
+        (validate_asset, "validate_asset"),
+        (get_asset_versions, "get_asset_versions"),
     ):
         mcp.tool(name=name)(fn)
     return mcp

@@ -139,3 +139,36 @@ def resolve_interaction_point(scene_id: str, object_id: str, point_name: str = "
         first_key = next(iter(obj.interaction_points))
         return list(obj.interaction_points[first_key])
     return list(obj.position)
+
+
+def register_scene_assets(registry: Any, scene_id: str = "living_room_01") -> list[str]:
+    """Register a scene definition and its props as logical assets in UnifiedAssetRegistry."""
+    scene_def = get_scene_definition(scene_id)
+    registered: list[str] = []
+    try:
+        registry.get_asset(scene_def.scene_id)
+    except Exception:
+        registry.register_asset(
+            asset_id=scene_def.scene_id,
+            asset_type="scene",
+            name=scene_def.scene_id,
+            description=f"Registered 3D stage ({scene_def.asset_key})",
+            metadata={"bounds": list(scene_def.bounds), "objects": list(scene_def.objects.keys())},
+            source="scene_registry",
+        )
+        registered.append(scene_def.scene_id)
+
+    for obj in scene_def.objects.values():
+        try:
+            registry.get_asset(obj.asset_key)
+        except Exception:
+            registry.register_asset(
+                asset_id=obj.asset_key,
+                asset_type="prop",
+                name=obj.object_id,
+                description=f"{obj.object_type} in {scene_def.scene_id}",
+                metadata={"bounds": list(obj.bounds), "material": obj.material},
+                source="scene_registry",
+            )
+            registered.append(obj.asset_key)
+    return registered

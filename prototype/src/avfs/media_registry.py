@@ -1,13 +1,11 @@
-"""Unified Media Asset Registry with safe import, sandboxing, validation, and deduplication."""
+"""Media-specific asset facade backed by UnifiedAssetRegistry."""
 from __future__ import annotations
 
-import hashlib
-import json
-import re
-import shutil
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from .assets import AssetRegistryError, UnifiedAsset, UnifiedAssetRegistry, compute_sha256
 
 MEDIA_EXTENSIONS: dict[str, str] = {
     ".mp4": "video",
@@ -20,26 +18,39 @@ MEDIA_EXTENSIONS: dict[str, str] = {
     ".mp3": "audio",
 }
 
-_ASSET_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 
-
-class MediaRegistryError(ValueError):
+class MediaRegistryError(AssetRegistryError):
     """Raised on invalid media files, sandbox violations, or missing assets."""
 
 
 @dataclass
 class MediaAsset:
-    """Registered media asset reusable across scenes and episodes."""
+    """Media-focused view over a UnifiedAsset record."""
 
     asset_id: str
-    file_path: str  # relative to registry root
-    media_type: str  # "video" | "image" | "audio"
+    file_path: str
+    media_type: str
     duration: float | None = None
-    resolution: list[int] | None = None  # [width, height]
+    resolution: list[int] | None = None
     frame_rate: float | None = None
-    source_type: str = "imported"  # "imported" | "generated" | "rendered"
+    source_type: str = "imported"
     checksum: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_unified(cls, u: UnifiedAsset) -> MediaAsset:
+        meta = dict(u.metadata or {})
+        return cls(
+            asset_id=u.asset_id,
+            file_path=u.storage_uri or "",
+            media_type=u.media_type or u.asset_type,
+            duration=meta.get("duration"),
+            resolution=meta.get("resolution"),
+            frame_rate=meta.get("frame_rate"),
+            source_type=u.source,
+            checksum=u.sha256 or "",
+            metadata={k: v for k, v in meta.items() if k not in ("duration", "resolution", "frame_rate")},
+        )
 
 
 def _validate_magic(path: Path, ext: str) -> None:
@@ -58,54 +69,32 @@ def _validate_magic(path: Path, ext: str) -> None:
         raise MediaRegistryError(f"Invalid WebM header in '{path.name}'.")
 
 
-def _sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        while True:
-            chunk = fh.read(65536)
-            if not chunk:
-                break
-            h.update(chunk)
-    return h.hexdigest()
-
-
 class MediaAssetRegistry:
-    """Sandboxed, checksum-deduplicated media asset registry."""
+    """Media-specific registry delegating storage, hashing, and sandboxing to UnifiedAssetRegistry."""
 
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root).resolve()
-        self.store_dir = (self.root / "media_store").resolve()
-        self.index_file = self.root / "media_registry.json"
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.store_dir.mkdir(parents=True, exist_ok=True)
-
-    def _load_index(self) -> dict[str, dict[str, Any]]:
-        if not self.index_file.is_file():
-            return {}
-        return json.loads(self.index_file.read_text(encoding="utf-8")).get("assets", {})
-
-    def _save_index(self, assets: dict[str, dict[str, Any]]) -> None:
-        self.index_file.write_text(json.dumps({"assets": assets}, indent=2), encoding="utf-8")
+        self.unified = UnifiedAssetRegistry(self.root)
 
     def list_assets(self) -> list[MediaAsset]:
-        return [MediaAsset(**entry) for entry in self._load_index().values()]
+        return [
+            MediaAsset.from_unified(a)
+            for a in self.unified.list_assets()
+            if a.media_type in ("video", "image", "audio") or a.asset_type in ("video", "image", "audio")
+        ]
 
     def get_asset(self, asset_id: str) -> MediaAsset:
-        if not _ASSET_ID_RE.fullmatch(asset_id):
-            raise MediaRegistryError(f"Invalid asset_id '{asset_id}'.")
-        assets = self._load_index()
-        if asset_id not in assets:
-            raise MediaRegistryError(f"Media asset '{asset_id}' not found.")
-        return MediaAsset(**assets[asset_id])
+        try:
+            u = self.unified.get_asset(asset_id)
+        except AssetRegistryError as exc:
+            raise MediaRegistryError(f"Media {exc}") from exc
+        return MediaAsset.from_unified(u)
 
     def resolve_asset_path(self, asset_id: str) -> Path:
-        asset = self.get_asset(asset_id)
-        resolved = (self.root / asset.file_path).resolve()
-        if self.store_dir not in resolved.parents:
-            raise MediaRegistryError(f"Asset path '{resolved}' escapes media_store.")
-        if not resolved.is_file():
-            raise MediaRegistryError(f"Asset file missing on disk: {resolved}")
-        return resolved
+        try:
+            return self.unified.resolve_storage_path(asset_id)
+        except AssetRegistryError as exc:
+            raise MediaRegistryError(str(exc)) from exc
 
     def import_media(
         self,
@@ -119,10 +108,7 @@ class MediaAssetRegistry:
         metadata: dict[str, Any] | None = None,
         copy_file: bool = True,
     ) -> tuple[MediaAsset, bool]:
-        """Validate, deduplicate, and import a media file into media_store.
-
-        Returns `(MediaAsset, is_duplicate)`.
-        """
+        """Validate media header, deduplicate by SHA-256, and register via UnifiedAssetRegistry."""
         src = Path(source_path).resolve()
         if not src.is_file():
             raise MediaRegistryError(f"Source file not found: {src}")
@@ -131,38 +117,25 @@ class MediaAssetRegistry:
             raise MediaRegistryError(f"Unsupported media extension '{ext}'.")
         _validate_magic(src, ext)
 
-        checksum = _sha256_file(src)
-        assets = self._load_index()
-
-        # Duplicate detection by SHA-256 checksum
-        for existing in assets.values():
-            if existing.get("checksum") == checksum:
-                return MediaAsset(**existing), True
-
-        aid = asset_id or f"media-{checksum[:12]}"
-        if not _ASSET_ID_RE.fullmatch(aid):
-            raise MediaRegistryError(f"Invalid asset_id '{aid}'.")
-        if aid in assets:
-            raise MediaRegistryError(f"Asset id '{aid}' already exists with different content.")
-
-        dest = (self.store_dir / f"{aid}{ext}").resolve()
-        if self.store_dir not in dest.parents:
-            raise MediaRegistryError("Destination escapes media_store.")
-        if copy_file or src != dest:
-            shutil.copy2(src, dest)
-
-        rel_path = dest.relative_to(self.root).as_posix()
-        record = MediaAsset(
-            asset_id=aid,
-            file_path=rel_path,
-            media_type=MEDIA_EXTENSIONS[ext],
-            duration=duration,
-            resolution=resolution,
-            frame_rate=frame_rate,
-            source_type=source_type,
-            checksum=checksum,
-            metadata=metadata or {},
-        )
-        assets[aid] = asdict(record)
-        self._save_index(assets)
-        return record, False
+        mtype = MEDIA_EXTENSIONS[ext]
+        sha = compute_sha256(src)
+        aid = asset_id or f"media-{sha[:12]}"
+        merged_meta = {
+            "duration": duration,
+            "resolution": resolution,
+            "frame_rate": frame_rate,
+            **(metadata or {}),
+        }
+        try:
+            u, is_dup = self.unified.register_asset(
+                asset_id=aid,
+                asset_type=mtype,
+                name=aid,
+                source_path=src,
+                media_type=mtype,
+                metadata=merged_meta,
+                source=source_type,
+            )
+        except AssetRegistryError as exc:
+            raise MediaRegistryError(str(exc)) from exc
+        return MediaAsset.from_unified(u), is_dup
