@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .blocking import BlockingBeat
+
 PRODUCTION_MODES: tuple[str, ...] = ("deterministic", "generative", "hybrid")
 PRODUCTION_STATUSES: tuple[str, ...] = (
     "pending",
@@ -34,6 +36,7 @@ class ShotIR:
     production_status: str = "pending"
     media_asset: str | None = None
     generation_metadata: dict[str, Any] | None = None
+    blocking_beats: list[BlockingBeat] = field(default_factory=list)
 
     @classmethod
     def from_shot(cls, scene_id: str, shot: dict[str, Any], default_duration: float = 0.0) -> ShotIR:
@@ -42,6 +45,9 @@ class ShotIR:
         dur = round(max(0.0, end - start), 6)
         mode = shot.get("production_mode", "deterministic")
         status = shot.get("production_status", "ready" if mode == "deterministic" else "pending")
+        raw_blocking = shot.get("blocking_beats", [])
+        if not isinstance(raw_blocking, list):
+            raise ValueError("blocking_beats must be a list")
         return cls(
             shot_id=shot["id"],
             scene_id=scene_id,
@@ -58,4 +64,5 @@ class ShotIR:
             production_status=status,
             media_asset=shot.get("media_asset"),
             generation_metadata=dict(shot["generation_metadata"]) if "generation_metadata" in shot and shot["generation_metadata"] is not None else None,
+            blocking_beats=[BlockingBeat.from_dict(item) for item in raw_blocking],
         )
