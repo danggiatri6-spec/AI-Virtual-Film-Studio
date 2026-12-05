@@ -61,6 +61,44 @@ def compute_representative_timestamps(scene: dict[str, Any]) -> list[float]:
     return sorted(t for t in stamps if 0.0 <= t <= duration)
 
 
+_DISTINCT_ACTOR_PALETTE: tuple[tuple[float, float, float], ...] = (
+    (0.90, 0.30, 0.32),  # Coral red
+    (0.22, 0.52, 0.90),  # Royal blue
+    (0.20, 0.72, 0.45),  # Emerald green
+    (0.92, 0.68, 0.18),  # Amber gold
+    (0.65, 0.35, 0.85),  # Violet
+    (0.16, 0.72, 0.78),  # Teal
+)
+
+
+def build_actor_render_specs(scene: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Build per-actor Blender render specs, guaranteeing distinct colors for different characters."""
+    used_colors: list[tuple[int, int, int]] = []
+    actor_specs: dict[str, dict[str, Any]] = {}
+    for idx, actor in enumerate(scene.get("actors", [])):
+        spec = resolve_asset(actor.get("asset"), "actor")
+        raw_color = actor.get("color")
+        if isinstance(raw_color, (list, tuple)) and len(raw_color) >= 3:
+            color = [float(c) / 255.0 if float(c) > 1.0 else float(c) for c in raw_color[:3]]
+        else:
+            color = [c / 255.0 for c in spec.color]
+        color_key = (round(color[0] * 255), round(color[1] * 255), round(color[2] * 255))
+        if color_key in used_colors:
+            rotated = _DISTINCT_ACTOR_PALETTE[idx % len(_DISTINCT_ACTOR_PALETTE) :] + _DISTINCT_ACTOR_PALETTE[: idx % len(_DISTINCT_ACTOR_PALETTE)]
+            for candidate in rotated:
+                cand_key = (round(candidate[0] * 255), round(candidate[1] * 255), round(candidate[2] * 255))
+                if cand_key not in used_colors:
+                    color = list(candidate)
+                    color_key = cand_key
+                    break
+        used_colors.append(color_key)
+        actor_specs[actor["id"]] = {
+            "dimensions": spec.dimensions,
+            "color": color,
+        }
+    return actor_specs
+
+
 def generate_blender_script(
     film: dict[str, Any],
     output_dir: str | Path,
@@ -100,13 +138,7 @@ def generate_blender_script(
         }
         for p in scene.get("props", [])
     }
-    actor_specs = {
-        a["id"]: {
-            "dimensions": resolve_asset(a.get("asset"), "actor").dimensions,
-            "color": [c / 255.0 for c in resolve_asset(a.get("asset"), "actor").color],
-        }
-        for a in scene.get("actors", [])
-    }
+    actor_specs = build_actor_render_specs(scene)
 
     payload = {
         "output_dir": str(Path(output_dir).resolve()),

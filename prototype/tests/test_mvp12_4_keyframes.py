@@ -225,3 +225,14 @@ def test_http_keyframe_api_with_mock_video_generation(tmp_path):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_blender_distinct_actor_colors():
+    from avfs.render.blender import build_actor_render_specs
+
+    film = _rainy_reunion_6s_film()
+    specs = build_actor_render_specs(film["scenes"][0])
+    assert set(specs.keys()) == {"maya", "liam"}
+    c_maya = tuple(round(x, 3) for x in specs["maya"]["color"])
+    c_liam = tuple(round(x, 3) for x in specs["liam"]["color"])
+    assert c_maya != c_liam
