@@ -936,6 +936,10 @@ def make_handler(backend: StudioBackend):
                                 sh["actors"] = list(segs[idx].get("actors") or [])
                                 sh["production_mode"] = "deterministic"
                                 sh["production_status"] = "pending"
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        if bible_obj is not None:
+                            compiled = bind_bibles_to_film(compiled, bible_obj)
                         saved = project.save_film(
                             backend.projects_root,
                             pid,

@@ -120,15 +120,40 @@ def register_default_executors(
         retry_count = len(prior_attempts)
 
         report_progress(0.2)
-        if resume_tid:
-            tid = str(resume_tid)
-        else:
-            tid = active_provider.generate_video(
-                str(prompt),
-                reference_assets=ref_assets,
-                duration=duration,
-                parameters=gen_params,
+        try:
+            if resume_tid:
+                tid = str(resume_tid)
+            else:
+                tid = active_provider.generate_video(
+                    str(prompt),
+                    reference_assets=ref_assets,
+                    duration=duration,
+                    parameters=gen_params,
+                )
+        except Exception as exc:
+            project.record_generation_attempt(
+                root,
+                job.project_id,
+                {
+                    "attempt_id": f"gen-{job.job_id}-{retry_count + 1}",
+                    "job_id": job.job_id,
+                    "shot_id": shot_id,
+                    "provider_id": active_provider.provider_name,
+                    "model_id": active_provider.model_name,
+                    "provider_task_id": None,
+                    "estimated_cost": (params.get("cost_metadata") or {}).get("estimated_usd"),
+                    "actual_cost": None,
+                    "duration": duration,
+                    "resolution": gen_params.get("resolution", [1280, 720]),
+                    "input_asset_ids": ref_assets,
+                    "output_asset_ids": [],
+                    "asset_manifest": params.get("asset_manifest"),
+                    "failure_reason": str(exc),
+                    "retry_count": retry_count,
+                    "status": "failed",
+                },
             )
+            raise
         if is_cancelled():
             active_provider.cancel_generation(tid)
             return {"output_assets": []}
@@ -144,6 +169,7 @@ def register_default_executors(
                 job.project_id,
                 {
                     "attempt_id": f"gen-{job.job_id}-{retry_count + 1}",
+                    "job_id": job.job_id,
                     "shot_id": shot_id,
                     "provider_id": active_provider.provider_name,
                     "model_id": active_provider.model_name,
@@ -154,6 +180,7 @@ def register_default_executors(
                     "resolution": gen_params.get("resolution", [1280, 720]),
                     "input_asset_ids": ref_assets,
                     "output_asset_ids": [],
+                    "asset_manifest": params.get("asset_manifest"),
                     "failure_reason": str(exc),
                     "retry_count": retry_count,
                     "status": "failed",
@@ -172,6 +199,7 @@ def register_default_executors(
             job.project_id,
             {
                 "attempt_id": f"gen-{job.job_id}-{retry_count + 1}",
+                "job_id": job.job_id,
                 "shot_id": shot_id,
                 "provider_id": status.get("provider", active_provider.provider_name),
                 "model_id": status.get("model", active_provider.model_name),
@@ -182,6 +210,7 @@ def register_default_executors(
                 "resolution": asset.resolution or gen_params.get("resolution", [1280, 720]),
                 "input_asset_ids": ref_assets,
                 "output_asset_ids": [asset.asset_id],
+                "asset_manifest": params.get("asset_manifest"),
                 "failure_reason": None,
                 "retry_count": retry_count,
                 "status": "succeeded",
