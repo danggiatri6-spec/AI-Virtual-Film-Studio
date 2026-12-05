@@ -6,6 +6,8 @@ import math
 from pathlib import Path
 from typing import Any
 
+from .easing import EASES
+
 
 class FilmFormatError(ValueError):
     """Raised when a film document is malformed or unreadable."""
@@ -131,6 +133,8 @@ def _validate_actors(actors: Any, sid: str, duration: float) -> None:
 
             if "transform" in frame:
                 _validate_transform(frame["transform"], f"Actor {aid}")
+            if "ease" in frame and frame["ease"] not in EASES:
+                raise FilmFormatError(f"Actor {aid}: unknown ease '{frame['ease']}'.")
             if "action" in frame:
                 _string(frame, "action", f"Actor {aid} keyframe")
             if "emotion" in frame:

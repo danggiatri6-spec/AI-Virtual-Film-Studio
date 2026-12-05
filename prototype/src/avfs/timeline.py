@@ -5,6 +5,7 @@ import math
 from typing import Any
 
 from .actions import ACTION_LIBRARY, evaluate_action_clip
+from .easing import apply_ease
 from .ik import apply_contact_clearance, compute_foot_locking, solve_two_bone_arm_ik
 
 _DEFAULTS = {
@@ -102,7 +103,8 @@ def sample_actor(actor: dict[str, Any], time_seconds: float) -> dict[str, list[f
         return _transform(frames[-1].get("transform", {}))
     for left, right in zip(frames, frames[1:]):
         if left["time"] <= time_seconds <= right["time"]:
-            alpha = (time_seconds - left["time"]) / (right["time"] - left["time"])
+            raw_alpha = (time_seconds - left["time"]) / (right["time"] - left["time"])
+            alpha = apply_ease(right.get("ease"), raw_alpha)
             return _interpolate_transform(
                 _transform(left.get("transform", {})),
                 _transform(right.get("transform", {})),
