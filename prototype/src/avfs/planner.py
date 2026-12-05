@@ -288,6 +288,10 @@ def validate_llm_story_plan(raw: dict[str, Any], *, default_title: str, fps: int
         if reaction not in ("initiate", "accept", "reject", "evade"):
             raise ValueError(f"Beat {idx}: invalid reaction_mode '{reaction}'.")
 
+        dialogue_speaker_id = b.get("dialogue_speaker_id")
+        if dialogue_speaker_id is not None and dialogue_speaker_id not in actors:
+            raise ValueError(f"Beat {idx}: dialogue_speaker_id must reference a declared actor.")
+
         beats.append(
             StoryBeat(
                 beat_index=idx,
@@ -351,7 +355,7 @@ class LLMDirectorBackend:
                         "content": (
                             "You are a 3D Film Director. Output ONLY valid JSON matching StoryPlan: "
                             "{title, scene_id:'living_room_01', actors:[...], beats:[{actors, relationship, "
-                            "emotion, cause, action_intent, reaction_mode, target_id, shot_intent, duration_s}]}. "
+                            "emotion, cause, action_intent, reaction_mode, target_id, dialogue_speaker_id, shot_intent, duration_s}]}. "
                             f"Allowed actions: {sorted(ACTION_LIBRARY.keys())}. Allowed shots: {list(SHOT_TYPES)}."
                         ),
                     },
