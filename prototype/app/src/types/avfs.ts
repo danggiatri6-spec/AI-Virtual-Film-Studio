@@ -244,6 +244,129 @@ export interface KeyframeRecommendation {
   user_overridden: boolean;
 }
 
+export type AssetBibleStatus = "DRAFT" | "GENERATING" | "REVIEW" | "APPROVED" | "LOCKED" | "FAILED";
+
+export interface ReferenceImageSlot {
+  slot: string;
+  label: string;
+  asset_id: string | null;
+  version: number;
+  status: AssetBibleStatus;
+  provider_id?: string | null;
+  is_mock?: boolean;
+  is_real_generated?: boolean;
+  error?: string | null;
+  prompt_used?: string;
+}
+
+export interface CharacterProfile {
+  character_id: string;
+  actor_id: string;
+  name: string;
+  age: string;
+  gender: string;
+  height: string;
+  build: string;
+  proportions: string;
+  face_shape: string;
+  skin_tone: string;
+  facial_features: string;
+  eyes: string;
+  eyebrows: string;
+  nose: string;
+  mouth: string;
+  hairstyle: string;
+  hair_color: string;
+  outfit: string;
+  shoes: string;
+  accessories: string;
+  primary_colors: string[];
+  personality: string;
+  temperament: string;
+  signature_features: string[];
+  immutable_identity_features: string[];
+  costume_variants: Record<string, string>;
+  current_outfit_state: string;
+  temporary_state: string;
+  system_marker_color: string;
+  system_marker_color_name: string;
+  reference_sheets: Record<string, ReferenceImageSlot>;
+  status: AssetBibleStatus;
+  version: number;
+  updated_at: string;
+}
+
+export interface EnvironmentProfile {
+  environment_id: string;
+  scene_id: string;
+  name: string;
+  indoor_outdoor: string;
+  time_and_weather: string;
+  dimensions_and_layout: string;
+  walls_floor_ceiling: string;
+  doors_and_windows: string;
+  furniture_positions: Record<string, number[]>;
+  lighting_and_sources: string;
+  key_prop_positions: Record<string, number[]>;
+  color_palette_and_materials: string;
+  camera_directions: string[];
+  actor_movement_zones: string[];
+  immutable_spatial_features: string[];
+  reference_views: Record<string, ReferenceImageSlot>;
+  status: AssetBibleStatus;
+  version: number;
+  updated_at: string;
+}
+
+export interface PropProfile {
+  prop_id: string;
+  object_id: string;
+  name: string;
+  description: string;
+  dimensions: number[];
+  material: string;
+  environment_id: string;
+  initial_position: number[];
+  state_history: Record<string, unknown>[];
+  reference_image: ReferenceImageSlot;
+  status: AssetBibleStatus;
+  version: number;
+  updated_at: string;
+}
+
+export interface ProjectBible {
+  project_id: string;
+  characters: CharacterProfile[];
+  environments: EnvironmentProfile[];
+  props: PropProfile[];
+  revision_log: Record<string, unknown>[];
+}
+
+export interface BibleReadiness {
+  has_bible: boolean;
+  ready_for_storyboard: boolean;
+  characters_total: number;
+  characters_with_refs: number;
+  characters_locked: number;
+  environments_total: number;
+  environments_with_refs: number;
+  environments_locked: number;
+  props_total: number;
+  props_locked: number;
+  missing: string[];
+}
+
+export interface ContinuityAuditResult {
+  summary: { PASS: number; WARNING: number; FAIL: number; UNKNOWN: number };
+  findings: {
+    shot_id: string | null;
+    asset_id: string | null;
+    check: string;
+    status: "PASS" | "WARNING" | "FAIL" | "UNKNOWN";
+    message: string;
+  }[];
+}
+
 export interface DesktopBridge {
   getConnectionInfo: () => Promise<{ baseUrl: string; authToken: string | null; mode: "local" }>;
   restartCore: () => Promise<{ baseUrl: string; authToken: string | null }>;

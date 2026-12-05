@@ -52,6 +52,18 @@ export function ShotsAndFilmPage() {
     refetchInterval: 2500,
   });
 
+  const bibleQuery = useQuery({
+    queryKey: ["bible", mode, selectedProjectId],
+    queryFn: () => adapter.getBible(selectedProjectId!),
+    enabled: Boolean(selectedProjectId),
+  });
+
+  const auditQuery = useQuery({
+    queryKey: ["bible-audit", mode, selectedProjectId],
+    queryFn: () => adapter.auditBibleContinuity(selectedProjectId!),
+    enabled: Boolean(selectedProjectId),
+  });
+
   const generateShotsMutation = useMutation({
     mutationFn: () => adapter.generateShots(selectedProjectId!),
     onSuccess: () => {
@@ -178,6 +190,15 @@ export function ShotsAndFilmPage() {
         </div>
       )}
 
+      {auditQuery.data && (
+        <div className="avfs-card" style={{ marginBottom: 12 }}>
+          <strong>资产连续性审计：</strong>
+          <span className="avfs-muted" style={{ marginLeft: 8 }}>
+            PASS {auditQuery.data.summary.PASS} · WARNING {auditQuery.data.summary.WARNING} · FAIL {auditQuery.data.summary.FAIL} · UNKNOWN {auditQuery.data.summary.UNKNOWN}
+          </span>
+        </div>
+      )}
+
       <div className="avfs-works-grid">
         <section className="avfs-card">
           <h2>镜头与导演方案 ({shots.length})</h2>
@@ -192,8 +213,41 @@ export function ShotsAndFilmPage() {
                       {dec ? MODE_LABELS[dec.selected_mode] || dec.selected_mode : `${sh.start}s–${sh.end}s`}
                     </span>
                   </div>
-                  <div className="avfs-item-sub" style={{ margin: "4px 0" }}>
-                    场景：{sh.scene_id} · 人物：{sh.actors.join("、") || "无"} · 状态：{sh.production_status}
+                  <div className="avfs-item-sub" style={{ margin: "4px 0", display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                    <span>场景：{sh.scene_id} · 状态：{sh.production_status} · 人物：</span>
+                    {sh.actors.length === 0 ? (
+                      <span>无</span>
+                    ) : (
+                      sh.actors.map((aid) => {
+                        const prof = bibleQuery.data?.bible?.characters.find(
+                          (c) => c.actor_id.toLowerCase() === aid.toLowerCase() || c.character_id.toLowerCase() === aid.toLowerCase()
+                        );
+                        return (
+                          <span
+                            key={aid}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: "1px 6px",
+                              borderRadius: 4,
+                              border: `1px solid ${prof?.system_marker_color || "#cbd5e1"}`,
+                              fontSize: 12,
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: "50%",
+                                background: prof?.system_marker_color || "#94a3b8",
+                              }}
+                            />
+                            {prof ? `${prof.character_id} ${prof.name}` : aid}
+                          </span>
+                        );
+                      })
+                    )}
                   </div>
                   {dec && (
                     <div className="avfs-item-sub" style={{ marginBottom: 6 }}>

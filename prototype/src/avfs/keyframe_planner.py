@@ -32,6 +32,10 @@ class KeyframeCharacterState:
     head_orientation: dict[str, Any]
     action_stage: str
     semantic_description: str
+    character_id: str | None = None
+    outfit_version: str | None = None
+    system_marker_color: str | None = None
+    reference_asset_ids: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -56,6 +60,9 @@ class KeyframePlan:
     confirmed: bool = False
     preview_video_asset_id: str | None = None
     updated_at: str = ""
+    environment_id: str | None = None
+    environment_references: list[str] = field(default_factory=list)
+    prop_ids: list[str] = field(default_factory=list)
 
 
 def plan_uniform_timestamps(start: float, end: float, count: int = DEFAULT_KEYFRAME_COUNT) -> list[float]:
@@ -188,6 +195,7 @@ def build_keyframe_plan(
     strategy: str = "uniform",
     timestamps: list[float] | None = None,
     count: int | None = None,
+    bible: Any = None,
 ) -> KeyframePlan:
     """Build a KeyframePlan for a shot using uniform, action-dense, or manual timestamps."""
     target_scene = None
@@ -226,6 +234,34 @@ def build_keyframe_plan(
         )
         for idx, t in enumerate(stamps)
     ]
+    env_prof = bible.get_environment_by_id(target_scene["id"]) if bible is not None else None
+    env_bind = target_shot.get("environment_binding") or {}
+    env_id = env_prof.environment_id if env_prof is not None else env_bind.get("environment_id")
+    env_refs = env_prof.approved_reference_asset_ids() if env_prof is not None else list(env_bind.get("reference_asset_ids") or [])
+    prop_ids = [pb.get("prop_id") for pb in (target_shot.get("prop_bindings") or []) if pb.get("prop_id")]
+    if not prop_ids and bible is not None:
+        prop_ids = [p.prop_id for p in getattr(bible, "props", []) if not env_id or p.environment_id == env_id]
+
+    char_bind_map = {b.get("actor_id"): b for b in (target_shot.get("character_bindings") or []) if b.get("actor_id")}
+    for kf in kfs:
+        if env_id:
+            kf.scene_state["environment_id"] = env_id
+        if prop_ids:
+            kf.scene_state["prop_ids"] = prop_ids
+        for cs in kf.characters:
+            cprof = bible.get_character_by_id(cs.actor_id) if bible is not None else None
+            cb = char_bind_map.get(cs.actor_id, {})
+            if cprof is not None:
+                cs.character_id = cprof.character_id
+                cs.outfit_version = cprof.current_outfit_state
+                cs.system_marker_color = cprof.system_marker_color
+                cs.reference_asset_ids = cprof.approved_reference_asset_ids()
+            elif cb:
+                cs.character_id = cb.get("character_id")
+                cs.outfit_version = cb.get("outfit_version")
+                cs.system_marker_color = cb.get("system_marker_color")
+                cs.reference_asset_ids = list(cb.get("reference_asset_ids") or [])
+
     return KeyframePlan(
         project_id=project_id,
         shot_id=shot_id,
@@ -236,6 +272,9 @@ def build_keyframe_plan(
         keyframes=kfs,
         confirmed=False,
         updated_at=_utc_now(),
+        environment_id=env_id,
+        environment_references=env_refs,
+        prop_ids=prop_ids,
     )
 
 

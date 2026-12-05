@@ -1,16 +1,22 @@
 import type {
   AssetItem,
+  BibleReadiness,
   CastCharacter,
   CastResponse,
   CastScene,
+  CharacterProfile,
+  ContinuityAuditResult,
+  EnvironmentProfile,
   GenerationAttemptItem,
   HealthStatus,
   JobRecord,
   KeyframePlan,
   KeyframeRecommendation,
+  ProjectBible,
   ProjectDetail,
   ProjectSummary,
   ProductionPlan,
+  PropProfile,
   ProviderSummary,
   RuntimeStatus,
   ScriptAnalysis,
@@ -370,5 +376,87 @@ export class CoreApiClient {
       method: "POST",
       body: JSON.stringify({ force_reconcile: forceReconcile }),
     });
+  }
+
+  getBible(projectId: string): Promise<{ bible: ProjectBible | null; readiness: BibleReadiness }> {
+    return this.request<{ bible: ProjectBible | null; readiness: BibleReadiness }>(
+      `/api/projects/${encodeURIComponent(projectId)}/bible`
+    );
+  }
+
+  extractBible(projectId: string, screenplayText?: string): Promise<{ bible: ProjectBible; readiness: BibleReadiness }> {
+    return this.request<{ bible: ProjectBible; readiness: BibleReadiness }>(
+      `/api/projects/${encodeURIComponent(projectId)}/bible/extract`,
+      { method: "POST", body: JSON.stringify({ screenplay_text: screenplayText || "" }) }
+    );
+  }
+
+  generateBibleReferences(
+    projectId: string,
+    payload: { provider_id?: string; target_ids?: string[]; slots?: string[] } = {}
+  ): Promise<{ bible: ProjectBible; readiness: BibleReadiness; generated: unknown[]; failed: unknown[] }> {
+    return this.request<{ bible: ProjectBible; readiness: BibleReadiness; generated: unknown[]; failed: unknown[] }>(
+      `/api/projects/${encodeURIComponent(projectId)}/bible/generate-references`,
+      { method: "POST", body: JSON.stringify(payload) }
+    );
+  }
+
+  updateBibleCharacter(
+    projectId: string,
+    characterId: string,
+    updates: Partial<CharacterProfile>
+  ): Promise<{ character: CharacterProfile; impacted_shots: string[]; bible: ProjectBible }> {
+    return this.request<{ character: CharacterProfile; impacted_shots: string[]; bible: ProjectBible }>(
+      `/api/projects/${encodeURIComponent(projectId)}/bible/characters/${encodeURIComponent(characterId)}`,
+      { method: "PUT", body: JSON.stringify(updates) }
+    );
+  }
+
+  updateBibleEnvironment(
+    projectId: string,
+    environmentId: string,
+    updates: Partial<EnvironmentProfile>
+  ): Promise<{ environment: EnvironmentProfile; impacted_shots: string[]; bible: ProjectBible }> {
+    return this.request<{ environment: EnvironmentProfile; impacted_shots: string[]; bible: ProjectBible }>(
+      `/api/projects/${encodeURIComponent(projectId)}/bible/environments/${encodeURIComponent(environmentId)}`,
+      { method: "PUT", body: JSON.stringify(updates) }
+    );
+  }
+
+  updateBibleProp(
+    projectId: string,
+    propId: string,
+    updates: Partial<PropProfile>
+  ): Promise<{ prop: PropProfile; bible: ProjectBible }> {
+    return this.request<{ prop: PropProfile; bible: ProjectBible }>(
+      `/api/projects/${encodeURIComponent(projectId)}/bible/props/${encodeURIComponent(propId)}`,
+      { method: "PUT", body: JSON.stringify(updates) }
+    );
+  }
+
+  lockBibleAssets(
+    projectId: string,
+    targetIds?: string[]
+  ): Promise<{ bible: ProjectBible; readiness: BibleReadiness; locked_ids: string[] }> {
+    return this.request<{ bible: ProjectBible; readiness: BibleReadiness; locked_ids: string[] }>(
+      `/api/projects/${encodeURIComponent(projectId)}/bible/lock`,
+      { method: "POST", body: JSON.stringify({ target_ids: targetIds || null }) }
+    );
+  }
+
+  planStoryboardWithBibles(
+    projectId: string,
+    payload: { screenplay_text?: string; allow_skip_review?: boolean } = {}
+  ): Promise<{ revision: number; audit: ContinuityAuditResult }> {
+    return this.request<{ revision: number; audit: ContinuityAuditResult }>(
+      `/api/projects/${encodeURIComponent(projectId)}/storyboard/plan`,
+      { method: "POST", body: JSON.stringify(payload) }
+    );
+  }
+
+  auditBibleContinuity(projectId: string): Promise<ContinuityAuditResult> {
+    return this.request<ContinuityAuditResult>(
+      `/api/projects/${encodeURIComponent(projectId)}/bible/audit`
+    );
   }
 }

@@ -523,3 +523,133 @@ def plan_screenplay(
     backend = extractor or LLMDirectorBackend(fallback_to_rules=True)
     story_plan = backend.extract_story_plan(screenplay_text, title=title, fps=fps)
     return compile_story_plan_to_film(story_plan)
+
+
+def bind_bibles_to_film(film: dict[str, Any], bible: Any) -> dict[str, Any]:
+    """Bind Character, Environment, and Prop Bible assets, IDs, and marker colors into every shot."""
+    from .timeline import evaluate_scene
+
+    for scene in film.get("scenes", []):
+        sid = scene["id"]
+        env = bible.get_environment_by_id(sid) or (bible.environments[0] if bible.environments else None)
+        env_refs = env.approved_reference_asset_ids() if env else []
+
+        # Propagate system marker colors onto scene actors
+        for actor in scene.get("actors", []):
+            cprof = bible.get_character_by_id(actor["id"])
+            if cprof is not None:
+                actor["character_id"] = cprof.character_id
+                actor["system_marker_color"] = cprof.system_marker_color
+
+        for idx, shot in enumerate(scene.get("shots", []), start=1):
+            t_mid = (float(shot.get("start", 0.0)) + float(shot.get("end", 0.0))) * 0.5
+            ev = evaluate_scene(scene, t_mid, action_clips=film.get("action_clips"))
+            ev_actors = {a["id"]: a for a in ev.get("actors", [])}
+
+            char_bindings: list[dict[str, Any]] = []
+            char_ids_in_shot: list[str] = []
+            ref_asset_ids: list[str] = []
+            for actor in scene.get("actors", []):
+                aid = actor["id"]
+                cprof = bible.get_character_by_id(aid)
+                ev_act = ev_actors.get(aid, {})
+                pos = list((ev_act.get("transform") or {}).get("position", [0.0, 0.0, 0.0]))
+                rot = list((ev_act.get("transform") or {}).get("rotation", [0.0, 0.0, 0.0]))
+                if cprof is not None:
+                    c_refs = cprof.approved_reference_asset_ids()
+                    ref_asset_ids.extend(c_refs)
+                    char_ids_in_shot.append(cprof.character_id)
+                    char_bindings.append(
+                        {
+                            "character_id": cprof.character_id,
+                            "actor_id": aid,
+                            "name": cprof.name,
+                            "system_marker_color": cprof.system_marker_color,
+                            "reference_asset_ids": c_refs,
+                            "outfit_version": cprof.current_outfit_state,
+                            "outfit_description": cprof.costume_variants.get(cprof.current_outfit_state, cprof.outfit),
+                            "action": shot.get("story_beat") or shot.get("description") or "scene_action",
+                            "emotion_intent": (ev_act.get("expression") or {}).get("emotion", "thoughtful"),
+                            "position": pos,
+                            "orientation": rot,
+                            "spatial_relation": f"in {env.name if env else sid}",
+                        }
+                    )
+
+            ref_asset_ids.extend(env_refs)
+            prop_bindings: list[dict[str, Any]] = []
+            for prop in getattr(bible, "props", []):
+                if env and prop.environment_id != env.environment_id:
+                    continue
+                p_ref = prop.reference_image.asset_id if prop.reference_image.asset_id else None
+                if p_ref:
+                    ref_asset_ids.append(p_ref)
+                latest_state = prop.state_history[-1] if prop.state_history else {"state": "placed_in_scene", "location": prop.object_id}
+                prop_bindings.append(
+                    {
+                        "prop_id": prop.prop_id,
+                        "object_id": prop.object_id,
+                        "name": prop.name,
+                        "reference_asset_id": p_ref,
+                        "state": latest_state.get("state", "placed_in_scene"),
+                        "location": latest_state.get("location", prop.object_id),
+                    }
+                )
+
+            dur = round(max(0.0, float(shot.get("end", 0.0)) - float(shot.get("start", 0.0))), 3)
+            cam = shot.get("camera") or {}
+            shot["characters"] = [b["actor_id"] for b in char_bindings]
+            shot["character_bindings"] = char_bindings
+            shot["environment"] = env.environment_id if env else sid
+            shot["environment_binding"] = {
+                "environment_id": env.environment_id if env else sid,
+                "scene_id": sid,
+                "name": env.name if env else sid,
+                "reference_asset_ids": env_refs,
+                "camera_direction": f"pos={cam.get('position')} -> target={cam.get('target')}",
+                "furniture_and_prop_positions": env.furniture_positions if env else {},
+                "lighting_and_time": env.lighting_and_sources if env else "",
+                "environment_state": env.time_and_weather if env else "",
+            }
+            shot["prop_bindings"] = prop_bindings
+            shot["input_references"] = list(dict.fromkeys(ref_asset_ids))
+            char_desc = "; ".join(f"{b['name']}({b['outfit_description']})" for b in char_bindings)
+            shot["shot_spec"] = {
+                "shot_number": idx,
+                "duration": dur,
+                "shot_size": shot.get("id", "").split("-")[-1] if "-" in str(shot.get("id", "")) else "medium",
+                "camera_position": cam.get("position", [0.0, 1.6, -3.5]),
+                "camera_angle": f"lens={cam.get('lens_mm', 35.0)}mm",
+                "action": shot.get("description") or shot.get("story_beat") or "",
+                "character_relationship": " / ".join(char_ids_in_shot),
+                "narrative_purpose": shot.get("story_beat") or f"Shot {idx}",
+                "composition": f"{env.name if env else sid}, {len(char_bindings)} characters",
+                "video_prompt": f"[{env.name if env else sid}] {char_desc}. {shot.get('description') or ''}".strip(),
+            }
+    return film
+
+
+def plan_storyboard_with_bibles(
+    screenplay_text: str,
+    *,
+    bible: Any,
+    allow_skip_review: bool = False,
+    title: str = "Planned Scene",
+    fps: int = 24,
+    extractor: SemanticPlannerBackend | None = None,
+) -> dict[str, Any]:
+    """Enforce Character & Environment Bible gate before formal storyboard generation."""
+    from .bible import check_bible_readiness
+
+    if bible is None or not getattr(bible, "characters", None) or not getattr(bible, "environments", None):
+        raise ValueError(
+            "Cannot generate formal storyboard: Character Bible and Environment Bible must be created first."
+        )
+    readiness = check_bible_readiness(bible)
+    if not allow_skip_review and not readiness["ready_for_storyboard"]:
+        missing = ", ".join(readiness["missing"])
+        raise ValueError(
+            f"Bible assets are incomplete ({missing}). Generate references or pass allow_skip_review=True for draft mode."
+        )
+    film = plan_screenplay(screenplay_text, title=title, fps=fps, extractor=extractor)
+    return bind_bibles_to_film(film, bible)

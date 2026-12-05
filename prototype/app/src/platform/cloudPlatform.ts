@@ -1,17 +1,23 @@
 import { CoreApiClient } from "../services/apiClient";
 import type {
   AssetItem,
+  BibleReadiness,
   CastCharacter,
   CastResponse,
   CastScene,
+  CharacterProfile,
+  ContinuityAuditResult,
+  EnvironmentProfile,
   GenerationAttemptItem,
   HealthStatus,
   JobRecord,
   KeyframePlan,
   KeyframeRecommendation,
+  ProjectBible,
   ProjectDetail,
   ProjectSummary,
   ProductionPlan,
+  PropProfile,
   ProviderSummary,
   RuntimeStatus,
   ScriptAnalysis,
@@ -427,5 +433,86 @@ export class CloudPlatform implements PlatformAdapter {
 
   resolveMediaUrl(relativePath: string): string {
     return this.client ? this.client.mediaUrl(relativePath) : relativePath;
+  }
+
+  async getBible(projectId: string): Promise<{ bible: ProjectBible | null; readiness: BibleReadiness }> {
+    if (this.client) return this.client.getBible(projectId);
+    return {
+      bible: null,
+      readiness: {
+        has_bible: false,
+        ready_for_storyboard: false,
+        characters_total: 0,
+        characters_with_refs: 0,
+        characters_locked: 0,
+        environments_total: 0,
+        environments_with_refs: 0,
+        environments_locked: 0,
+        props_total: 0,
+        props_locked: 0,
+        missing: ["Character Bible", "Environment Bible"],
+      },
+    };
+  }
+
+  async extractBible(projectId: string, screenplayText?: string): Promise<{ bible: ProjectBible; readiness: BibleReadiness }> {
+    if (this.client) return this.client.extractBible(projectId, screenplayText);
+    throw new Error("Cloud mock extractBible requires backend connection.");
+  }
+
+  async generateBibleReferences(
+    projectId: string,
+    payload?: { provider_id?: string; target_ids?: string[]; slots?: string[] }
+  ): Promise<{ bible: ProjectBible; readiness: BibleReadiness; generated: unknown[]; failed: unknown[] }> {
+    if (this.client) return this.client.generateBibleReferences(projectId, payload);
+    throw new Error("Cloud mock generateBibleReferences requires backend connection.");
+  }
+
+  async updateBibleCharacter(
+    projectId: string,
+    characterId: string,
+    updates: Partial<CharacterProfile>
+  ): Promise<{ character: CharacterProfile; impacted_shots: string[]; bible: ProjectBible }> {
+    if (this.client) return this.client.updateBibleCharacter(projectId, characterId, updates);
+    throw new Error("Cloud mock updateBibleCharacter requires backend connection.");
+  }
+
+  async updateBibleEnvironment(
+    projectId: string,
+    environmentId: string,
+    updates: Partial<EnvironmentProfile>
+  ): Promise<{ environment: EnvironmentProfile; impacted_shots: string[]; bible: ProjectBible }> {
+    if (this.client) return this.client.updateBibleEnvironment(projectId, environmentId, updates);
+    throw new Error("Cloud mock updateBibleEnvironment requires backend connection.");
+  }
+
+  async updateBibleProp(
+    projectId: string,
+    propId: string,
+    updates: Partial<PropProfile>
+  ): Promise<{ prop: PropProfile; bible: ProjectBible }> {
+    if (this.client) return this.client.updateBibleProp(projectId, propId, updates);
+    throw new Error("Cloud mock updateBibleProp requires backend connection.");
+  }
+
+  async lockBibleAssets(
+    projectId: string,
+    targetIds?: string[]
+  ): Promise<{ bible: ProjectBible; readiness: BibleReadiness; locked_ids: string[] }> {
+    if (this.client) return this.client.lockBibleAssets(projectId, targetIds);
+    throw new Error("Cloud mock lockBibleAssets requires backend connection.");
+  }
+
+  async planStoryboardWithBibles(
+    projectId: string,
+    payload?: { screenplay_text?: string; allow_skip_review?: boolean }
+  ): Promise<{ revision: number; audit: ContinuityAuditResult }> {
+    if (this.client) return this.client.planStoryboardWithBibles(projectId, payload);
+    throw new Error("Cloud mock planStoryboardWithBibles requires backend connection.");
+  }
+
+  async auditBibleContinuity(projectId: string): Promise<ContinuityAuditResult> {
+    if (this.client) return this.client.auditBibleContinuity(projectId);
+    return { summary: { PASS: 0, WARNING: 0, FAIL: 0, UNKNOWN: 1 }, findings: [] };
   }
 }

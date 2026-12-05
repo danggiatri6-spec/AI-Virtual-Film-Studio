@@ -1,16 +1,22 @@
 import type {
   AssetItem,
+  BibleReadiness,
   CastCharacter,
   CastResponse,
   CastScene,
+  CharacterProfile,
+  ContinuityAuditResult,
+  EnvironmentProfile,
   GenerationAttemptItem,
   HealthStatus,
   JobRecord,
   KeyframePlan,
   KeyframeRecommendation,
+  ProjectBible,
   ProjectDetail,
   ProjectSummary,
   ProductionPlan,
+  PropProfile,
   ProviderSummary,
   RuntimeEnvironment,
   RuntimeStatus,
@@ -96,4 +102,34 @@ export interface PlatformAdapter {
   retryJob(jobId: string): Promise<JobRecord>;
   resolveMediaUrl(relativePath: string): string;
   restartLocalCore?(): Promise<void>;
+  getBible(projectId: string): Promise<{ bible: ProjectBible | null; readiness: BibleReadiness }>;
+  extractBible(projectId: string, screenplayText?: string): Promise<{ bible: ProjectBible; readiness: BibleReadiness }>;
+  generateBibleReferences(
+    projectId: string,
+    payload?: { provider_id?: string; target_ids?: string[]; slots?: string[] }
+  ): Promise<{ bible: ProjectBible; readiness: BibleReadiness; generated: unknown[]; failed: unknown[] }>;
+  updateBibleCharacter(
+    projectId: string,
+    characterId: string,
+    updates: Partial<CharacterProfile>
+  ): Promise<{ character: CharacterProfile; impacted_shots: string[]; bible: ProjectBible }>;
+  updateBibleEnvironment(
+    projectId: string,
+    environmentId: string,
+    updates: Partial<EnvironmentProfile>
+  ): Promise<{ environment: EnvironmentProfile; impacted_shots: string[]; bible: ProjectBible }>;
+  updateBibleProp(
+    projectId: string,
+    propId: string,
+    updates: Partial<PropProfile>
+  ): Promise<{ prop: PropProfile; bible: ProjectBible }>;
+  lockBibleAssets(
+    projectId: string,
+    targetIds?: string[]
+  ): Promise<{ bible: ProjectBible; readiness: BibleReadiness; locked_ids: string[] }>;
+  planStoryboardWithBibles(
+    projectId: string,
+    payload?: { screenplay_text?: string; allow_skip_review?: boolean }
+  ): Promise<{ revision: number; audit: ContinuityAuditResult }>;
+  auditBibleContinuity(projectId: string): Promise<ContinuityAuditResult>;
 }

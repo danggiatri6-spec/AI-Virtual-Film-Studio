@@ -1,17 +1,23 @@
 import { CoreApiClient } from "../services/apiClient";
 import type {
   AssetItem,
+  BibleReadiness,
   CastCharacter,
   CastResponse,
   CastScene,
+  CharacterProfile,
+  ContinuityAuditResult,
+  EnvironmentProfile,
   GenerationAttemptItem,
   HealthStatus,
   JobRecord,
   KeyframePlan,
   KeyframeRecommendation,
+  ProjectBible,
   ProjectDetail,
   ProjectSummary,
   ProductionPlan,
+  PropProfile,
   ProviderSummary,
   RuntimeStatus,
   ScriptAnalysis,
@@ -227,5 +233,62 @@ export class LocalPlatform implements PlatformAdapter {
 
   resolveMediaUrl(relativePath: string): string {
     return this.client.mediaUrl(relativePath);
+  }
+
+  getBible(projectId: string): Promise<{ bible: ProjectBible | null; readiness: BibleReadiness }> {
+    return this.client.getBible(projectId);
+  }
+
+  extractBible(projectId: string, screenplayText?: string): Promise<{ bible: ProjectBible; readiness: BibleReadiness }> {
+    return this.client.extractBible(projectId, screenplayText);
+  }
+
+  generateBibleReferences(
+    projectId: string,
+    payload?: { provider_id?: string; target_ids?: string[]; slots?: string[] }
+  ): Promise<{ bible: ProjectBible; readiness: BibleReadiness; generated: unknown[]; failed: unknown[] }> {
+    return this.client.generateBibleReferences(projectId, payload);
+  }
+
+  updateBibleCharacter(
+    projectId: string,
+    characterId: string,
+    updates: Partial<CharacterProfile>
+  ): Promise<{ character: CharacterProfile; impacted_shots: string[]; bible: ProjectBible }> {
+    return this.client.updateBibleCharacter(projectId, characterId, updates);
+  }
+
+  updateBibleEnvironment(
+    projectId: string,
+    environmentId: string,
+    updates: Partial<EnvironmentProfile>
+  ): Promise<{ environment: EnvironmentProfile; impacted_shots: string[]; bible: ProjectBible }> {
+    return this.client.updateBibleEnvironment(projectId, environmentId, updates);
+  }
+
+  updateBibleProp(
+    projectId: string,
+    propId: string,
+    updates: Partial<PropProfile>
+  ): Promise<{ prop: PropProfile; bible: ProjectBible }> {
+    return this.client.updateBibleProp(projectId, propId, updates);
+  }
+
+  lockBibleAssets(
+    projectId: string,
+    targetIds?: string[]
+  ): Promise<{ bible: ProjectBible; readiness: BibleReadiness; locked_ids: string[] }> {
+    return this.client.lockBibleAssets(projectId, targetIds);
+  }
+
+  planStoryboardWithBibles(
+    projectId: string,
+    payload?: { screenplay_text?: string; allow_skip_review?: boolean }
+  ): Promise<{ revision: number; audit: ContinuityAuditResult }> {
+    return this.client.planStoryboardWithBibles(projectId, payload);
+  }
+
+  auditBibleContinuity(projectId: string): Promise<ContinuityAuditResult> {
+    return this.client.auditBibleContinuity(projectId);
   }
 }

@@ -30,8 +30,20 @@ from .ai_director import (
     recommend_keyframe_layout,
 )
 from .assets import AssetRegistryError
-from .continuity import check_continuity
+from .bible import (
+    check_bible_readiness,
+    extract_bibles_from_script_or_film,
+    generate_bible_references,
+    load_bible,
+    lock_bible_assets,
+    save_bible,
+    update_character_profile,
+    update_environment_profile,
+    update_prop_profile,
+)
+from .continuity import audit_asset_continuity, check_continuity
 from .film import FilmFormatError
+from .planner import bind_bibles_to_film, plan_storyboard_with_bibles
 from .job_workers import register_default_executors
 from .jobs import Job, JobError, JobManager
 from .keyframe_adapter import KeyframeVideoInput, adapt_keyframe_input_for_provider
@@ -331,6 +343,55 @@ def make_handler(backend: StudioBackend):
                     if rest.endswith("/analysis"):
                         pid = rest[: -len("/analysis")].strip("/")
                         return self._send({"project_id": pid, "analysis": project.get_analysis(backend.projects_root, pid)})
+                    if "/bible/characters/" in rest:
+                        pid, cid = rest.split("/bible/characters/", 1)
+                        pid = pid.strip("/")
+                        cid = cid.strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        if bible_obj is None:
+                            raise ValueError("Project Bible not found.")
+                        film = project.load_effective_film(backend.projects_root, pid)
+                        char, impacted = update_character_profile(bible_obj, cid, body, film=film)
+                        save_bible(pdir, bible_obj)
+                        return self._send(
+                            {
+                                "project_id": pid,
+                                "character": char.to_dict(),
+                                "impacted_shots": impacted,
+                                "bible": bible_obj.to_dict(),
+                            }
+                        )
+                    if "/bible/environments/" in rest:
+                        pid, eid = rest.split("/bible/environments/", 1)
+                        pid = pid.strip("/")
+                        eid = eid.strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        if bible_obj is None:
+                            raise ValueError("Project Bible not found.")
+                        film = project.load_effective_film(backend.projects_root, pid)
+                        env, impacted = update_environment_profile(bible_obj, eid, body, film=film)
+                        save_bible(pdir, bible_obj)
+                        return self._send(
+                            {
+                                "project_id": pid,
+                                "environment": env.to_dict(),
+                                "impacted_shots": impacted,
+                                "bible": bible_obj.to_dict(),
+                            }
+                        )
+                    if "/bible/props/" in rest:
+                        pid, prid = rest.split("/bible/props/", 1)
+                        pid = pid.strip("/")
+                        prid = prid.strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        if bible_obj is None:
+                            raise ValueError("Project Bible not found.")
+                        prop = update_prop_profile(bible_obj, prid, body)
+                        save_bible(pdir, bible_obj)
+                        return self._send({"project_id": pid, "prop": prop.to_dict(), "bible": bible_obj.to_dict()})
                     if rest.endswith("/cast"):
                         pid = rest[: -len("/cast")].strip("/")
                         doc = mcp_server.get_film(pid)
@@ -441,6 +502,23 @@ def make_handler(backend: StudioBackend):
                         pid = rest[: -len("/generation-attempts")].strip("/")
                         return self._send(
                             {"project_id": pid, "attempts": project.get_generation_attempts(backend.projects_root, pid)}
+                        )
+                    if rest.endswith("/bible/audit"):
+                        pid = rest[: -len("/bible/audit")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        film = project.load_effective_film(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        return self._send({"project_id": pid, **audit_asset_continuity(film, bible_obj)})
+                    if rest.endswith("/bible"):
+                        pid = rest[: -len("/bible")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        return self._send(
+                            {
+                                "project_id": pid,
+                                "bible": bible_obj.to_dict() if bible_obj else None,
+                                "readiness": check_bible_readiness(bible_obj),
+                            }
                         )
                     if rest.endswith("/continuity"):
                         pid = rest[: -len("/continuity")].strip("/")
@@ -567,6 +645,8 @@ def make_handler(backend: StudioBackend):
                         pid = pid.strip("/")
                         sid = tail[: -len("/keyframes/plan")].strip("/")
                         doc = mcp_server.get_film(pid)
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
                         plan = build_keyframe_plan(
                             pid,
                             doc["film"],
@@ -574,6 +654,7 @@ def make_handler(backend: StudioBackend):
                             strategy=body.get("strategy", "uniform"),
                             timestamps=body.get("timestamps"),
                             count=body.get("count"),
+                            bible=bible_obj,
                         )
                         saved = project.save_keyframe_plan(backend.projects_root, pid, sid, keyframe_plan_to_dict(plan))
                         return self._send({"project_id": pid, "shot_id": sid, "plan": saved})
@@ -909,6 +990,97 @@ def make_handler(backend: StudioBackend):
                             run_async=bool(body.get("run_async", True)),
                         )
                         return self._send(backend.serialize_job(job), 202)
+                    if rest.endswith("/bible/extract"):
+                        pid = rest[: -len("/bible/extract")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        doc = mcp_server.get_film(pid)
+                        existing = load_bible(pdir, project_id=pid)
+                        screenplay = str(body.get("screenplay_text") or "")
+                        if not screenplay:
+                            sp_file = pdir / "screenplay.txt"
+                            if sp_file.is_file():
+                                screenplay = sp_file.read_text(encoding="utf-8")
+                        extracted = extract_bibles_from_script_or_film(
+                            pid,
+                            screenplay_text=screenplay,
+                            film=doc["film"],
+                            existing_bible=existing,
+                        )
+                        save_bible(pdir, extracted)
+                        return self._send(
+                            {
+                                "project_id": pid,
+                                "bible": extracted.to_dict(),
+                                "readiness": check_bible_readiness(extracted),
+                            }
+                        )
+                    if rest.endswith("/bible/generate-references"):
+                        pid = rest[: -len("/bible/generate-references")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        if bible_obj is None:
+                            doc = mcp_server.get_film(pid)
+                            bible_obj = extract_bibles_from_script_or_film(pid, film=doc["film"])
+                            save_bible(pdir, bible_obj)
+                        res = generate_bible_references(
+                            backend.projects_root,
+                            pid,
+                            bible_obj,
+                            provider_id=str(body.get("provider_id") or "mock"),
+                            target_ids=body.get("target_ids"),
+                            slots=body.get("slots"),
+                        )
+                        return self._send({"project_id": pid, "bible": bible_obj.to_dict(), **res})
+                    if rest.endswith("/bible/lock"):
+                        pid = rest[: -len("/bible/lock")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        if bible_obj is None:
+                            raise ValueError("Project Bible not found; extract Bible first.")
+                        lock_res = lock_bible_assets(bible_obj, target_ids=body.get("target_ids"))
+                        save_bible(pdir, bible_obj)
+                        return self._send(
+                            {
+                                "project_id": pid,
+                                "bible": bible_obj.to_dict(),
+                                "readiness": check_bible_readiness(bible_obj),
+                                **lock_res,
+                            }
+                        )
+                    if rest.endswith("/storyboard/plan"):
+                        pid = rest[: -len("/storyboard/plan")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        doc = mcp_server.get_film(pid)
+                        screenplay = str(body.get("screenplay_text") or "")
+                        allow_skip = bool(body.get("allow_skip_review", False))
+                        if screenplay.strip():
+                            planned_film = plan_storyboard_with_bibles(
+                                screenplay,
+                                bible=bible_obj,
+                                allow_skip_review=allow_skip,
+                                title=str(body.get("title") or doc["film"].get("title", pid)),
+                                fps=int(body.get("fps") or doc["film"].get("fps", 24)),
+                            )
+                        else:
+                            if bible_obj is None or not bible_obj.characters or not bible_obj.environments:
+                                raise ValueError(
+                                    "Cannot generate formal storyboard: Character Bible and Environment Bible must be created first."
+                                )
+                            readiness = check_bible_readiness(bible_obj)
+                            if not allow_skip and not readiness["ready_for_storyboard"]:
+                                raise ValueError(f"Bible assets incomplete: {', '.join(readiness['missing'])}.")
+                            planned_film = bind_bibles_to_film(doc["film"], bible_obj)
+                        saved = project.save_film(backend.projects_root, pid, planned_film)
+                        audit = audit_asset_continuity(planned_film, bible_obj)
+                        return self._send(
+                            {
+                                "project_id": pid,
+                                "revision": saved["revision"],
+                                "film": planned_film,
+                                "audit": audit,
+                            }
+                        )
                     if rest.endswith("/final"):
                         pid = rest[: -len("/final")].strip("/")
                         job = backend.job_manager.submit_job(
@@ -980,6 +1152,55 @@ def make_handler(backend: StudioBackend):
                         return self._send(
                             {"project_id": pid, "analysis": project.save_analysis(backend.projects_root, pid, body)}
                         )
+                    if "/bible/characters/" in rest:
+                        pid, cid = rest.split("/bible/characters/", 1)
+                        pid = pid.strip("/")
+                        cid = cid.strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        if bible_obj is None:
+                            raise ValueError("Project Bible not found.")
+                        film = project.load_effective_film(backend.projects_root, pid)
+                        char, impacted = update_character_profile(bible_obj, cid, body, film=film)
+                        save_bible(pdir, bible_obj)
+                        return self._send(
+                            {
+                                "project_id": pid,
+                                "character": char.to_dict(),
+                                "impacted_shots": impacted,
+                                "bible": bible_obj.to_dict(),
+                            }
+                        )
+                    if "/bible/environments/" in rest:
+                        pid, eid = rest.split("/bible/environments/", 1)
+                        pid = pid.strip("/")
+                        eid = eid.strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        if bible_obj is None:
+                            raise ValueError("Project Bible not found.")
+                        film = project.load_effective_film(backend.projects_root, pid)
+                        env, impacted = update_environment_profile(bible_obj, eid, body, film=film)
+                        save_bible(pdir, bible_obj)
+                        return self._send(
+                            {
+                                "project_id": pid,
+                                "environment": env.to_dict(),
+                                "impacted_shots": impacted,
+                                "bible": bible_obj.to_dict(),
+                            }
+                        )
+                    if "/bible/props/" in rest:
+                        pid, prid = rest.split("/bible/props/", 1)
+                        pid = pid.strip("/")
+                        prid = prid.strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        if bible_obj is None:
+                            raise ValueError("Project Bible not found.")
+                        prop = update_prop_profile(bible_obj, prid, body)
+                        save_bible(pdir, bible_obj)
+                        return self._send({"project_id": pid, "prop": prop.to_dict(), "bible": bible_obj.to_dict()})
                     if rest.endswith("/cast"):
                         pid = rest[: -len("/cast")].strip("/")
                         pdir = project.resolve_project_dir(backend.projects_root, pid)

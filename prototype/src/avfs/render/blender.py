@@ -78,8 +78,12 @@ def build_actor_render_specs(scene: dict[str, Any]) -> dict[str, dict[str, Any]]
     for idx, actor in enumerate(scene.get("actors", [])):
         spec = resolve_asset(actor.get("asset"), "actor")
         raw_color = actor.get("color")
+        marker_hex = actor.get("system_marker_color")
         if isinstance(raw_color, (list, tuple)) and len(raw_color) >= 3:
             color = [float(c) / 255.0 if float(c) > 1.0 else float(c) for c in raw_color[:3]]
+        elif isinstance(marker_hex, str) and marker_hex.strip().startswith("#") and len(marker_hex.strip()) == 7:
+            hx = marker_hex.strip().lstrip("#")
+            color = [int(hx[0:2], 16) / 255.0, int(hx[2:4], 16) / 255.0, int(hx[4:6], 16) / 255.0]
         else:
             color = [c / 255.0 for c in spec.color]
         color_key = (round(color[0] * 255), round(color[1] * 255), round(color[2] * 255))
