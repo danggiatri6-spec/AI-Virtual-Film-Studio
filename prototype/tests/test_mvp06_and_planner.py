@@ -75,7 +75,7 @@ def test_screenplay_planner_generates_valid_avfs_film():
 
 
 def test_screenplay_planner_parses_arbitrary_chinese_dialogue_speakers():
-    script = "\\n".join([
+    script = "\n".join([
         "INT. LIVING ROOM - NIGHT",
         "林晚：你还记得吗？",
         "陈默：我从来没忘。",
