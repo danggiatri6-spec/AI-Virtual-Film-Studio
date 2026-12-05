@@ -21,7 +21,7 @@ from . import mcp_server, project
 from .continuity import check_continuity
 from .film import FilmFormatError
 from .job_workers import register_default_executors
-from .jobs import JobError, JobManager
+from .jobs import Job, JobError, JobManager
 from .media_registry import MediaAssetRegistry, MediaRegistryError
 from .video_gen import MockVideoGenerationProvider
 
@@ -30,7 +30,7 @@ MAX_BODY = 16 * 1024 * 1024
 
 
 class StudioBackend:
-    """Thread-safe studio state and background render job manager."""
+    """Thread-safe studio state backed by the authoritative SQLite JobManager."""
 
     def __init__(self, projects_root: str | Path) -> None:
         self.projects_root = mcp_server.configure(projects_root)
@@ -38,33 +38,18 @@ class StudioBackend:
         self.video_provider = MockVideoGenerationProvider(self.projects_root / ".gen_work")
         self.job_manager = JobManager(self.projects_root / ".avfs_jobs.db")
         register_default_executors(self.job_manager, self.projects_root, video_provider=self.video_provider)
-        self.lock = threading.RLock()
-        self.jobs: dict[str, dict[str, Any]] = {}
 
-    def start_job(self, project_id: str, kind: str, fn) -> dict[str, Any]:
-        with self.lock:
-            jid = uuid.uuid4().hex[:12]
-            job = {"id": jid, "project_id": project_id, "kind": kind, "status": "running", "result": None, "error": None}
-            self.jobs[jid] = job
-
-        def _run() -> None:
-            try:
-                res = fn()
-                with self.lock:
-                    job.update(status="completed", result=res)
-            except Exception as exc:
-                with self.lock:
-                    job.update(status="failed", error=str(exc))
-
-        threading.Thread(target=_run, daemon=True).start()
-        return dict(job)
+    @staticmethod
+    def serialize_job(job: Job) -> dict[str, Any]:
+        """Serialize a Job with compatibility aliases derived directly from JobManager."""
+        data = asdict(job)
+        data["id"] = job.job_id
+        data["kind"] = job.job_type
+        return data
 
     def get_job(self, job_id: str) -> dict[str, Any]:
-        with self.lock:
-            if job_id in self.jobs:
-                return dict(self.jobs[job_id])
         try:
-            return asdict(self.job_manager.get_job(job_id))
+            return self.serialize_job(self.job_manager.get_job(job_id))
         except JobError as exc:
             raise project.ProjectError(str(exc)) from exc
 
@@ -162,7 +147,7 @@ def make_handler(backend: StudioBackend):
                 if path == "/api/jobs":
                     qs = parse_qs(parsed.query)
                     items = [
-                        asdict(j)
+                        backend.serialize_job(j)
                         for j in backend.job_manager.list_jobs(
                             project_id=qs.get("project_id", [None])[0],
                             status=qs.get("status", [None])[0],
@@ -171,8 +156,12 @@ def make_handler(backend: StudioBackend):
                     ]
                     return self._send({"count": len(items), "jobs": items})
                 if path.startswith("/api/jobs/"):
-                    jid = path[len("/api/jobs/") :].strip("/")
-                    return self._send(backend.get_job(jid))
+                    rest = path[len("/api/jobs/") :].strip("/")
+                    if rest.endswith("/history"):
+                        jid = rest[: -len("/history")].strip("/")
+                        attempts = [asdict(a) for a in backend.job_manager.get_job_history(jid)]
+                        return self._send({"job_id": jid, "attempts": attempts})
+                    return self._send(backend.get_job(rest))
                 if path.startswith("/api/projects/"):
                     rest = path[len("/api/projects/") :]
                     if rest.endswith("/film"):
@@ -206,20 +195,23 @@ def make_handler(backend: StudioBackend):
                         input_revision=body.get("input_revision"),
                         input_parameters=body.get("input_parameters"),
                         idempotency_key=body.get("idempotency_key"),
+                        retry_safe=body.get("retry_safe"),
                         run_async=bool(body.get("run_async", True)),
                     )
-                    return self._send(asdict(job), 202)
+                    return self._send(backend.serialize_job(job), 202)
                 if path.startswith("/api/jobs/"):
                     rest = path[len("/api/jobs/") :]
                     if rest.endswith("/cancel"):
                         jid = rest[: -len("/cancel")].strip("/")
-                        return self._send(asdict(backend.job_manager.cancel_job(jid)))
+                        return self._send(backend.serialize_job(backend.job_manager.cancel_job(jid)))
                     if rest.endswith("/retry"):
                         jid = rest[: -len("/retry")].strip("/")
-                        return self._send(
-                            asdict(backend.job_manager.retry_job(jid, run_async=bool(body.get("run_async", True)))),
-                            202,
+                        job = backend.job_manager.retry_job(
+                            jid,
+                            run_async=bool(body.get("run_async", True)),
+                            force_reconcile=bool(body.get("force_reconcile", False)),
                         )
+                        return self._send(backend.serialize_job(job), 202)
                 if path == "/api/projects":
                     return self._send(
                         mcp_server.create_project(
@@ -274,29 +266,38 @@ def make_handler(backend: StudioBackend):
                         pid = rest[: -len("/generate")].strip("/")
                         prompt = body.get("prompt", "Generated shot")
                         dur = float(body.get("duration", 4.0))
-
-                        def _gen_work():
-                            tid = backend.video_provider.generate_video(prompt, duration=dur)
-                            asset = backend.video_provider.retrieve_video(tid, backend.media_registry)
-                            return {"task_id": tid, "asset_id": asset.asset_id, "status": "completed"}
-
-                        return self._send(backend.start_job(pid, "generate", _gen_work), 202)
+                        job = backend.job_manager.submit_job(
+                            project_id=pid,
+                            job_type="ai_video_generation",
+                            input_parameters={"prompt": prompt, "duration": dur},
+                            run_async=bool(body.get("run_async", True)),
+                        )
+                        return self._send(backend.serialize_job(job), 202)
                     if rest.endswith("/preview"):
                         pid = rest[: -len("/preview")].strip("/")
-                        job = backend.start_job(
-                            pid,
-                            "preview",
-                            lambda: mcp_server.render_preview(pid, backend=body.get("backend", "auto"), keyframes_only=True),
+                        job = backend.job_manager.submit_job(
+                            project_id=pid,
+                            job_type="blender_render",
+                            input_parameters={
+                                "mode": "preview",
+                                "backend": body.get("backend", "auto"),
+                                "keyframes_only": True,
+                            },
+                            run_async=bool(body.get("run_async", True)),
                         )
-                        return self._send(job, 202)
+                        return self._send(backend.serialize_job(job), 202)
                     if rest.endswith("/final"):
                         pid = rest[: -len("/final")].strip("/")
-                        job = backend.start_job(
-                            pid,
-                            "final",
-                            lambda: mcp_server.render_final_film(pid, backend=body.get("backend", "auto")),
+                        job = backend.job_manager.submit_job(
+                            project_id=pid,
+                            job_type="blender_render",
+                            input_parameters={
+                                "mode": "final",
+                                "backend": body.get("backend", "auto"),
+                            },
+                            run_async=bool(body.get("run_async", True)),
                         )
-                        return self._send(job, 202)
+                        return self._send(backend.serialize_job(job), 202)
                 return self._send({"error": "Not found"}, 404)
             except project.RevisionConflictError as exc:
                 return self._send({"error": str(exc)}, 409)

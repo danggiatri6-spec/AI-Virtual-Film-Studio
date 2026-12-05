@@ -83,7 +83,19 @@ def register_default_executors(
                 allow_new_version=True,
             )
             output_assets.append(asset.asset_id)
-        return {"output_assets": output_assets, "result": res}
+        total_dur = sum(float(sc.get("duration", 0.0)) for sc in film.get("scenes", []))
+        return {
+            "output_assets": output_assets,
+            "result": res,
+            "executor_metadata": {
+                "provider": res.get("backend", params.get("backend", "auto")),
+                "model": None,
+                "duration": total_dur,
+                "estimated_cost": None,
+                "actual_cost": None,
+                "mode": params.get("mode", "final"),
+            },
+        }
 
     def exec_ai_video(job: Job, report_progress: ProgressCallback, is_cancelled: CancelCheck) -> dict[str, Any]:
         params = job.input_parameters
@@ -108,12 +120,21 @@ def register_default_executors(
         mreg = MediaAssetRegistry(root)
         asset = provider.retrieve_video(tid, mreg, asset_id=params.get("output_asset_id"))
         report_progress(0.95)
+        cost_meta = params.get("cost_metadata") if isinstance(params.get("cost_metadata"), dict) else {}
         return {
             "output_assets": [asset.asset_id],
             "provider": status.get("provider"),
             "model": status.get("model"),
+            "duration": duration,
             "task_id": tid,
-            "cost_metadata": params.get("cost_metadata", {"estimated_usd": 0.0}),
+            "executor_metadata": {
+                "provider": status.get("provider"),
+                "model": status.get("model"),
+                "duration": duration,
+                "provider_task_id": tid,
+                "estimated_cost": cost_meta.get("estimated_usd"),
+                "actual_cost": cost_meta.get("actual_usd"),
+            },
         }
 
     def exec_continuity_review(job: Job, report_progress: ProgressCallback, is_cancelled: CancelCheck) -> dict[str, Any]:
@@ -170,7 +191,19 @@ def register_default_executors(
                 allow_new_version=True,
             )
             output_assets.append(asset.asset_id)
-        return {"output_assets": output_assets, "result": res}
+        total_dur = sum(float(sc.get("duration", 0.0)) for sc in film.get("scenes", []))
+        return {
+            "output_assets": output_assets,
+            "result": res,
+            "executor_metadata": {
+                "provider": res.get("backend", params.get("backend", "auto")),
+                "model": None,
+                "duration": total_dur,
+                "estimated_cost": None,
+                "actual_cost": None,
+                "mode": params.get("mode", "final"),
+            },
+        }
 
     manager.register_executor("blender_render", exec_blender_render)
     manager.register_executor("ai_video_generation", exec_ai_video)

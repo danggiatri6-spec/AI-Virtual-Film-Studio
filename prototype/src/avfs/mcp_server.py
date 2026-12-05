@@ -381,7 +381,7 @@ def render_final_film(
     if job.status == "failed":
         msg = (job.error or {}).get("message") or f"render_final_film failed for {project_id}"
         raise RuntimeError(msg)
-    raw = _job_mgr().get_job_result(job.job_id) or {}
+    raw = job.result if isinstance(job.result, dict) else (_job_mgr().get_job_result(job.job_id) or {})
     result = dict(raw.get("result") if isinstance(raw.get("result"), dict) else raw)
     result["job_id"] = job.job_id
     result["output_assets"] = list(job.output_assets)
@@ -449,9 +449,15 @@ def cancel_job(job_id: str) -> dict[str, Any]:
     return asdict(_job_mgr().cancel_job(job_id))
 
 
-def retry_job(job_id: str, *, run_async: bool = True) -> dict[str, Any]:
+def retry_job(job_id: str, *, run_async: bool = True, force_reconcile: bool = False) -> dict[str, Any]:
     """Retry a failed or cancelled production job."""
-    return asdict(_job_mgr().retry_job(job_id, run_async=run_async))
+    return asdict(_job_mgr().retry_job(job_id, run_async=run_async, force_reconcile=force_reconcile))
+
+
+def get_job_history(job_id: str) -> dict[str, Any]:
+    """Return execution attempt history for a production job."""
+    attempts = [asdict(a) for a in _job_mgr().get_job_history(job_id)]
+    return {"job_id": job_id, "attempts": attempts}
 
 
 # ---------------------------------------------------------------------------
@@ -558,6 +564,7 @@ def build_server(projects_root: str | Path | None = None):
         (list_jobs, "list_jobs"),
         (cancel_job, "cancel_job"),
         (retry_job, "retry_job"),
+        (get_job_history, "get_job_history"),
     ):
         mcp.tool(name=name)(fn)
     return mcp

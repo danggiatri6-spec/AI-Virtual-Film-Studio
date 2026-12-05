@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import uuid
@@ -26,9 +27,34 @@ JOB_STATES: tuple[str, ...] = (
     "cancelled",
 )
 
+ALLOWED_TRANSITIONS: dict[str, set[str]] = {
+    "queued": {"running", "cancelled", "failed"},
+    "running": {"succeeded", "failed", "cancelled"},
+    "succeeded": set(),
+    "failed": {"queued"},
+    "cancelled": {"queued"},
+}
+
 
 class JobError(ValueError):
     """Raised on invalid job submissions, state transitions, or missing jobs."""
+
+
+@dataclass
+class JobAttempt:
+    """Persistent execution attempt record for a production job."""
+
+    attempt_id: str
+    job_id: str
+    attempt_number: int
+    status: str
+    worker_owner: str | None
+    started_at: str
+    completed_at: str | None = None
+    result_json: dict[str, Any] | None = None
+    error: dict[str, Any] | None = None
+    executor_metadata: dict[str, Any] = field(default_factory=dict)
+    completion_metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -50,10 +76,35 @@ class Job:
     started_at: str | None = None
     completed_at: str | None = None
     idempotency_key: str | None = None
+    result: dict[str, Any] | None = None
+    completion_metadata: dict[str, Any] = field(default_factory=dict)
+    executor_metadata: dict[str, Any] = field(default_factory=dict)
+    worker_owner: str | None = None
+    retry_safe: bool = True
+    attempt_history: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _duration_seconds(started_at: str | None, completed_at: str | None) -> float | None:
+    if not started_at or not completed_at:
+        return None
+    try:
+        t0 = datetime.fromisoformat(started_at)
+        t1 = datetime.fromisoformat(completed_at)
+        return max(0.0, round((t1 - t0).total_seconds(), 3))
+    except ValueError:
+        return None
+
+
+def _serialize_json_safe(value: Any, label: str = "value") -> str:
+    """Serialize to JSON while rejecting NaN/Inf and raw binary objects."""
+    try:
+        return json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise JobError(f"Non-serializable {label}: {exc}") from exc
 
 
 ProgressCallback = Callable[[float], None]
@@ -67,11 +118,11 @@ class JobManager:
     def __init__(self, db_path: str | Path, *, recover_on_init: bool = True) -> None:
         self.db_path = Path(db_path).resolve()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.worker_id = f"worker-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         self._lock = threading.RLock()
         self._executors: dict[str, JobExecutor] = {}
         self._cancel_events: dict[str, threading.Event] = {}
         self._threads: dict[str, threading.Thread] = {}
-        self._results: dict[str, dict[str, Any]] = {}
         self._init_db()
         if recover_on_init:
             self.recover_interrupted_jobs()
@@ -102,13 +153,63 @@ class JobManager:
                     created_at TEXT NOT NULL,
                     started_at TEXT,
                     completed_at TEXT,
-                    idempotency_key TEXT UNIQUE
+                    idempotency_key TEXT UNIQUE,
+                    result_json TEXT,
+                    completion_metadata TEXT NOT NULL DEFAULT '{}',
+                    executor_metadata TEXT NOT NULL DEFAULT '{}',
+                    worker_owner TEXT,
+                    retry_safe INTEGER NOT NULL DEFAULT 1
+                )
+                """
+            )
+            existing_cols = {r["name"] for r in conn.execute("PRAGMA table_info(jobs)").fetchall()}
+            migrations = {
+                "result_json": "TEXT",
+                "completion_metadata": "TEXT NOT NULL DEFAULT '{}'",
+                "executor_metadata": "TEXT NOT NULL DEFAULT '{}'",
+                "worker_owner": "TEXT",
+                "retry_safe": "INTEGER NOT NULL DEFAULT 1",
+            }
+            for col, ddl in migrations.items():
+                if col not in existing_cols:
+                    conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} {ddl}")
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS job_attempts (
+                    attempt_id TEXT PRIMARY KEY,
+                    job_id TEXT NOT NULL,
+                    attempt_number INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    worker_owner TEXT,
+                    started_at TEXT NOT NULL,
+                    completed_at TEXT,
+                    result_json TEXT,
+                    error TEXT,
+                    executor_metadata TEXT NOT NULL DEFAULT '{}',
+                    completion_metadata TEXT NOT NULL DEFAULT '{}'
                 )
                 """
             )
             conn.commit()
 
-    def _row_to_job(self, row: sqlite3.Row) -> Job:
+    def _row_to_attempt(self, row: sqlite3.Row) -> JobAttempt:
+        return JobAttempt(
+            attempt_id=row["attempt_id"],
+            job_id=row["job_id"],
+            attempt_number=int(row["attempt_number"]),
+            status=row["status"],
+            worker_owner=row["worker_owner"],
+            started_at=row["started_at"],
+            completed_at=row["completed_at"],
+            result_json=json.loads(row["result_json"]) if row["result_json"] else None,
+            error=json.loads(row["error"]) if row["error"] else None,
+            executor_metadata=json.loads(row["executor_metadata"]) if row["executor_metadata"] else {},
+            completion_metadata=json.loads(row["completion_metadata"]) if row["completion_metadata"] else {},
+        )
+
+    def _row_to_job(self, row: sqlite3.Row, attempts: list[JobAttempt] | None = None) -> Job:
+        keys = set(row.keys())
         return Job(
             job_id=row["job_id"],
             project_id=row["project_id"],
@@ -125,7 +226,25 @@ class JobManager:
             started_at=row["started_at"],
             completed_at=row["completed_at"],
             idempotency_key=row["idempotency_key"],
+            result=json.loads(row["result_json"]) if ("result_json" in keys and row["result_json"]) else None,
+            completion_metadata=(
+                json.loads(row["completion_metadata"])
+                if ("completion_metadata" in keys and row["completion_metadata"])
+                else {}
+            ),
+            executor_metadata=(
+                json.loads(row["executor_metadata"])
+                if ("executor_metadata" in keys and row["executor_metadata"])
+                else {}
+            ),
+            worker_owner=row["worker_owner"] if "worker_owner" in keys else None,
+            retry_safe=bool(row["retry_safe"]) if "retry_safe" in keys else True,
+            attempt_history=[asdict(a) for a in attempts] if attempts is not None else [],
         )
+
+    def _validate_transition(self, current: str, target: str, job_id: str) -> None:
+        if target not in ALLOWED_TRANSITIONS.get(current, set()):
+            raise JobError(f"Invalid job state transition for '{job_id}': '{current}' -> '{target}'.")
 
     def register_executor(self, job_type: str, executor: JobExecutor) -> None:
         if job_type not in JOB_TYPES:
@@ -141,6 +260,7 @@ class JobManager:
         input_revision: int | None = None,
         input_parameters: dict[str, Any] | None = None,
         idempotency_key: str | None = None,
+        retry_safe: bool | None = None,
         run_async: bool = True,
     ) -> Job:
         """Submit a new job (or return existing job when idempotency_key matches)."""
@@ -149,55 +269,50 @@ class JobManager:
         if not project_id or not isinstance(project_id, str):
             raise JobError("project_id must be a non-empty string.")
 
+        params_dict = dict(input_parameters or {})
+        params_json = _serialize_json_safe(params_dict, "input_parameters")
+        is_retry_safe = (job_type != "ai_video_generation") if retry_safe is None else bool(retry_safe)
+
         with self._lock, self._connect() as conn:
             if idempotency_key:
                 existing = conn.execute(
                     "SELECT * FROM jobs WHERE idempotency_key = ?", (idempotency_key,)
                 ).fetchone()
                 if existing is not None:
-                    return self._row_to_job(existing)
+                    return self.get_job(existing["job_id"])
 
             jid = f"job-{uuid.uuid4().hex[:12]}"
             now = _utc_now()
-            job = Job(
-                job_id=jid,
-                project_id=project_id,
-                episode_id=episode_id,
-                job_type=job_type,
-                status="queued",
-                progress=0.0,
-                input_revision=input_revision,
-                input_parameters=dict(input_parameters or {}),
-                output_assets=[],
-                error=None,
-                attempt_count=0,
-                created_at=now,
-                idempotency_key=idempotency_key,
-            )
             conn.execute(
                 """
                 INSERT INTO jobs (
                     job_id, project_id, episode_id, job_type, status, progress,
                     input_revision, input_parameters, output_assets, error,
-                    attempt_count, created_at, started_at, completed_at, idempotency_key
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    attempt_count, created_at, started_at, completed_at, idempotency_key,
+                    result_json, completion_metadata, executor_metadata, worker_owner, retry_safe
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    job.job_id,
-                    job.project_id,
-                    job.episode_id,
-                    job.job_type,
-                    job.status,
-                    job.progress,
-                    job.input_revision,
-                    json.dumps(job.input_parameters),
-                    json.dumps(job.output_assets),
+                    jid,
+                    project_id,
+                    episode_id,
+                    job_type,
+                    "queued",
+                    0.0,
+                    input_revision,
+                    params_json,
+                    "[]",
                     None,
-                    job.attempt_count,
-                    job.created_at,
+                    0,
+                    now,
                     None,
                     None,
-                    job.idempotency_key,
+                    idempotency_key,
+                    None,
+                    "{}",
+                    "{}",
+                    None,
+                    1 if is_retry_safe else 0,
                 ),
             )
             conn.commit()
@@ -212,19 +327,35 @@ class JobManager:
             self._cancel_events[job_id] = ev
 
         def _worker() -> None:
-            with self._lock:
-                job = self.get_job(job_id)
-                if job.status == "cancelled" or ev.is_set():
+            attempt_id = f"att-{uuid.uuid4().hex[:12]}"
+            with self._lock, self._connect() as conn:
+                row = conn.execute("SELECT * FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+                if row is None or row["status"] != "queued" or ev.is_set():
                     return
                 now = _utc_now()
-                attempt = job.attempt_count + 1
-                with self._connect() as conn:
-                    conn.execute(
-                        "UPDATE jobs SET status=?, started_at=?, completed_at=NULL, error=NULL, progress=?, attempt_count=? WHERE job_id=?",
-                        ("running", now, 0.05, attempt, job_id),
-                    )
-                    conn.commit()
-                job = self.get_job(job_id)
+                attempt = int(row["attempt_count"]) + 1
+                cur = conn.execute(
+                    """
+                    UPDATE jobs
+                    SET status='running', started_at=?, completed_at=NULL, error=NULL,
+                        progress=?, attempt_count=?, worker_owner=?
+                    WHERE job_id=? AND status='queued'
+                    """,
+                    (now, 0.05, attempt, self.worker_id, job_id),
+                )
+                if cur.rowcount != 1:
+                    conn.rollback()
+                    return
+                conn.execute(
+                    """
+                    INSERT INTO job_attempts (
+                        attempt_id, job_id, attempt_number, status, worker_owner, started_at
+                    ) VALUES (?, ?, ?, 'running', ?, ?)
+                    """,
+                    (attempt_id, job_id, attempt, self.worker_id, now),
+                )
+                conn.commit()
+            job = self.get_job(job_id)
 
             executor = self._executors[job.job_type]
             try:
@@ -233,19 +364,35 @@ class JobManager:
                     lambda p: self.update_progress(job_id, p),
                     ev.is_set,
                 )
-                if ev.is_set():
-                    self.cancel_job(job_id)
+                if ev.is_set() or self.get_job(job_id).status == "cancelled":
+                    self._finalize_cancelled_attempt(job_id, attempt_id)
                     return
-                outputs = list(res.get("output_assets", [])) if isinstance(res, dict) else []
-                if isinstance(res, dict):
-                    with self._lock:
-                        self._results[job_id] = dict(res)
-                self.complete_job(job_id, output_assets=outputs)
+                if not isinstance(res, dict):
+                    raise JobError(f"Executor for '{job.job_type}' must return a dict, got {type(res).__name__}.")
+                _serialize_json_safe(res, "executor result")
+                outputs = list(res.get("output_assets", []))
+                exec_meta = dict(res.get("executor_metadata", {}))
+                for k in ("provider", "model", "duration", "estimated_cost", "actual_cost", "provider_task_id"):
+                    if k in res and k not in exec_meta and res[k] is not None:
+                        exec_meta[k] = res[k]
+                if "cost_metadata" in res and isinstance(res["cost_metadata"], dict):
+                    if "estimated_usd" in res["cost_metadata"] and "estimated_cost" not in exec_meta:
+                        exec_meta["estimated_cost"] = res["cost_metadata"]["estimated_usd"]
+                    if "actual_usd" in res["cost_metadata"] and "actual_cost" not in exec_meta:
+                        exec_meta["actual_cost"] = res["cost_metadata"]["actual_usd"]
+                self.complete_job(
+                    job_id,
+                    output_assets=outputs,
+                    result=res,
+                    executor_metadata=exec_meta,
+                    attempt_id=attempt_id,
+                )
             except Exception as exc:
-                if ev.is_set():
-                    self.cancel_job(job_id)
+                if ev.is_set() or self.get_job(job_id).status == "cancelled":
+                    self._finalize_cancelled_attempt(job_id, attempt_id)
                 else:
-                    self.fail_job(job_id, code=type(exc).__name__, message=str(exc))
+                    code = "NON_SERIALIZABLE_RESULT" if "Non-serializable" in str(exc) else type(exc).__name__
+                    self.fail_job(job_id, code=code, message=str(exc), attempt_id=attempt_id)
 
         if run_async:
             t = threading.Thread(target=_worker, daemon=True)
@@ -255,18 +402,52 @@ class JobManager:
         else:
             _worker()
 
+    def _finalize_cancelled_attempt(self, job_id: str, attempt_id: str) -> None:
+        now = _utc_now()
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT status FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+            if row and row["status"] in ("queued", "running"):
+                conn.execute(
+                    "UPDATE jobs SET status='cancelled', completed_at=?, worker_owner=NULL WHERE job_id=?",
+                    (now, job_id),
+                )
+            conn.execute(
+                "UPDATE job_attempts SET status='cancelled', completed_at=? WHERE attempt_id=? AND status='running'",
+                (now, attempt_id),
+            )
+            conn.commit()
+
+    def get_job_history(self, job_id: str) -> list[JobAttempt]:
+        """Return ordered execution attempt history for a job."""
+        with self._lock, self._connect() as conn:
+            exists = conn.execute("SELECT 1 FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+            if exists is None:
+                raise JobError(f"Job '{job_id}' not found.")
+            rows = conn.execute(
+                "SELECT * FROM job_attempts WHERE job_id = ? ORDER BY attempt_number ASC",
+                (job_id,),
+            ).fetchall()
+            return [self._row_to_attempt(r) for r in rows]
+
     def get_job_result(self, job_id: str) -> dict[str, Any] | None:
-        """Return the raw in-memory executor result dictionary for a completed job, if available."""
-        with self._lock:
-            res = self._results.get(job_id)
-            return dict(res) if res is not None else None
+        """Return the persisted JSON result dictionary for a job directly from SQLite."""
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT result_json FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+            if row is None:
+                raise JobError(f"Job '{job_id}' not found.")
+            return json.loads(row["result_json"]) if row["result_json"] else None
 
     def get_job(self, job_id: str) -> Job:
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT * FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
             if row is None:
                 raise JobError(f"Job '{job_id}' not found.")
-            return self._row_to_job(row)
+            att_rows = conn.execute(
+                "SELECT * FROM job_attempts WHERE job_id = ? ORDER BY attempt_number ASC",
+                (job_id,),
+            ).fetchall()
+            attempts = [self._row_to_attempt(r) for r in att_rows]
+            return self._row_to_job(row, attempts=attempts)
 
     def list_jobs(
         self,
@@ -298,51 +479,138 @@ class JobManager:
             conn.commit()
         return self.get_job(job_id)
 
-    def complete_job(self, job_id: str, *, output_assets: list[str] | None = None) -> Job:
+    def complete_job(
+        self,
+        job_id: str,
+        *,
+        output_assets: list[str] | None = None,
+        result: dict[str, Any] | None = None,
+        executor_metadata: dict[str, Any] | None = None,
+        completion_metadata: dict[str, Any] | None = None,
+        attempt_id: str | None = None,
+    ) -> Job:
         now = _utc_now()
         with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT status, started_at FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+            if row is None:
+                raise JobError(f"Job '{job_id}' not found.")
+            self._validate_transition(row["status"], "succeeded", job_id)
+
+            res_json = _serialize_json_safe(result, "result") if result is not None else None
+            exec_meta = dict(executor_metadata or {})
+            comp_meta = dict(completion_metadata or {})
+            dur = _duration_seconds(row["started_at"], now)
+            if dur is not None:
+                comp_meta.setdefault("duration_sec", dur)
+            comp_meta.setdefault("output_count", len(output_assets or []))
+            comp_meta.setdefault("worker_id", self.worker_id)
+
+            exec_json = _serialize_json_safe(exec_meta, "executor_metadata")
+            comp_json = _serialize_json_safe(comp_meta, "completion_metadata")
+            assets_json = _serialize_json_safe(list(output_assets or []), "output_assets")
+
             conn.execute(
-                "UPDATE jobs SET status='succeeded', progress=1.0, output_assets=?, completed_at=?, error=NULL WHERE job_id=?",
-                (json.dumps(list(output_assets or [])), now, job_id),
+                """
+                UPDATE jobs
+                SET status='succeeded', progress=1.0, output_assets=?, result_json=?,
+                    executor_metadata=?, completion_metadata=?, completed_at=?, error=NULL, worker_owner=NULL
+                WHERE job_id=?
+                """,
+                (assets_json, res_json, exec_json, comp_json, now, job_id),
             )
+            if attempt_id:
+                conn.execute(
+                    """
+                    UPDATE job_attempts
+                    SET status='succeeded', completed_at=?, result_json=?, error=NULL,
+                        executor_metadata=?, completion_metadata=?
+                    WHERE attempt_id=?
+                    """,
+                    (now, res_json, exec_json, comp_json, attempt_id),
+                )
             conn.commit()
         return self.get_job(job_id)
 
-    def fail_job(self, job_id: str, *, code: str, message: str, details: dict[str, Any] | None = None) -> Job:
+    def fail_job(
+        self,
+        job_id: str,
+        *,
+        code: str,
+        message: str,
+        details: dict[str, Any] | None = None,
+        attempt_id: str | None = None,
+    ) -> Job:
         now = _utc_now()
         err = {"code": code, "message": message, "details": details or {}}
+        err_json = _serialize_json_safe(err, "error")
         with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT status, started_at FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+            if row is None:
+                raise JobError(f"Job '{job_id}' not found.")
+            self._validate_transition(row["status"], "failed", job_id)
+            comp_meta = {"duration_sec": _duration_seconds(row["started_at"], now), "worker_id": self.worker_id}
+            comp_json = _serialize_json_safe(comp_meta, "completion_metadata")
             conn.execute(
-                "UPDATE jobs SET status='failed', error=?, completed_at=? WHERE job_id=?",
-                (json.dumps(err), now, job_id),
+                """
+                UPDATE jobs
+                SET status='failed', error=?, completed_at=?, completion_metadata=?, worker_owner=NULL
+                WHERE job_id=?
+                """,
+                (err_json, now, comp_json, job_id),
             )
+            if attempt_id:
+                conn.execute(
+                    """
+                    UPDATE job_attempts
+                    SET status='failed', completed_at=?, error=?, completion_metadata=?
+                    WHERE attempt_id=?
+                    """,
+                    (now, err_json, comp_json, attempt_id),
+                )
             conn.commit()
         return self.get_job(job_id)
 
     def cancel_job(self, job_id: str) -> Job:
         with self._lock:
             job = self.get_job(job_id)
-            if job.status in ("succeeded", "failed"):
-                raise JobError(f"Cannot cancel job '{job_id}' in terminal state '{job.status}'.")
+            self._validate_transition(job.status, "cancelled", job_id)
             if job_id in self._cancel_events:
                 self._cancel_events[job_id].set()
             now = _utc_now()
             with self._connect() as conn:
                 conn.execute(
-                    "UPDATE jobs SET status='cancelled', completed_at=? WHERE job_id=?",
+                    "UPDATE jobs SET status='cancelled', completed_at=?, worker_owner=NULL WHERE job_id=?",
+                    (now, job_id),
+                )
+                conn.execute(
+                    "UPDATE job_attempts SET status='cancelled', completed_at=? WHERE job_id=? AND status='running'",
                     (now, job_id),
                 )
                 conn.commit()
             return self.get_job(job_id)
 
-    def retry_job(self, job_id: str, *, run_async: bool = True) -> Job:
+    def retry_job(
+        self,
+        job_id: str,
+        *,
+        run_async: bool = True,
+        force_reconcile: bool = False,
+    ) -> Job:
         with self._lock:
             job = self.get_job(job_id)
-            if job.status not in ("failed", "cancelled"):
-                raise JobError(f"Only failed or cancelled jobs can be retried (status={job.status}).")
+            self._validate_transition(job.status, "queued", job_id)
+            if not job.retry_safe and job.error and job.error.get("code") == "RECONCILIATION_REQUIRED" and not force_reconcile:
+                raise JobError(
+                    f"Job '{job_id}' involves an external provider and requires reconciliation before retrying "
+                    "(pass force_reconcile=True after verifying provider status)."
+                )
             with self._connect() as conn:
                 conn.execute(
-                    "UPDATE jobs SET status='queued', progress=0.0, error=NULL, completed_at=NULL WHERE job_id=?",
+                    """
+                    UPDATE jobs
+                    SET status='queued', progress=0.0, error=NULL, completed_at=NULL, worker_owner=NULL
+                    WHERE job_id=?
+                    """,
                     (job_id,),
                 )
                 conn.commit()
@@ -351,17 +619,54 @@ class JobManager:
         return self.get_job(job_id)
 
     def recover_interrupted_jobs(self) -> list[str]:
-        """Mark any jobs left in 'running' or 'queued' from a previous process crash as interrupted/failed."""
+        """Detect stale running jobs from a previous crash; leave queued jobs recoverable."""
         now = _utc_now()
         recovered: list[str] = []
         with self._lock, self._connect() as conn:
-            rows = conn.execute("SELECT job_id FROM jobs WHERE status = 'running'").fetchall()
+            rows = conn.execute(
+                "SELECT job_id, worker_owner, retry_safe, started_at FROM jobs WHERE status = 'running'"
+            ).fetchall()
             for r in rows:
                 jid = r["job_id"]
-                err = {"code": "INTERRUPTED_BY_RESTART", "message": "Job was interrupted by process restart."}
+                stale_owner = r["worker_owner"]
+                if stale_owner == self.worker_id:
+                    continue
+                is_safe = bool(r["retry_safe"])
+                if is_safe:
+                    err = {
+                        "code": "INTERRUPTED_BY_RESTART",
+                        "message": f"Job was interrupted by process restart (stale worker_owner={stale_owner}).",
+                        "details": {"stale_worker_owner": stale_owner},
+                    }
+                else:
+                    err = {
+                        "code": "RECONCILIATION_REQUIRED",
+                        "message": (
+                            "External provider job was interrupted mid-execution; reconcile provider task "
+                            "before retrying to avoid duplicate cost."
+                        ),
+                        "details": {"stale_worker_owner": stale_owner},
+                    }
+                err_json = _serialize_json_safe(err, "error")
+                comp_json = _serialize_json_safe(
+                    {"duration_sec": _duration_seconds(r["started_at"], now), "recovered_by": self.worker_id},
+                    "completion_metadata",
+                )
                 conn.execute(
-                    "UPDATE jobs SET status='failed', error=?, completed_at=? WHERE job_id=?",
-                    (json.dumps(err), now, jid),
+                    """
+                    UPDATE jobs
+                    SET status='failed', error=?, completed_at=?, completion_metadata=?, worker_owner=NULL
+                    WHERE job_id=? AND status='running'
+                    """,
+                    (err_json, now, comp_json, jid),
+                )
+                conn.execute(
+                    """
+                    UPDATE job_attempts
+                    SET status='failed', completed_at=?, error=?, completion_metadata=?
+                    WHERE job_id=? AND status='running'
+                    """,
+                    (now, err_json, comp_json, jid),
                 )
                 recovered.append(jid)
             conn.commit()

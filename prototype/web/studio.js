@@ -75,9 +75,17 @@ async function pollJob(jid) {
   const pill = document.getElementById("status-pill");
   while (true) {
     const job = await api(`/api/jobs/${jid}`);
-    pill.textContent = `${job.kind}: ${job.status}`;
-    if (job.status === "completed") return job.result;
-    if (job.status === "failed") throw new Error(job.error);
+    const label = job.job_type || job.kind || "job";
+    const pct = Math.round((job.progress || 0) * 100);
+    pill.textContent = `${label}: ${job.status} (${pct}%)`;
+    if (job.status === "succeeded" || job.status === "completed") {
+      return job.result && job.result.result ? job.result.result : (job.result || {});
+    }
+    if (job.status === "failed") {
+      const msg = (job.error && job.error.message) ? job.error.message : (job.error || "Job failed");
+      throw new Error(msg);
+    }
+    if (job.status === "cancelled") throw new Error("Job cancelled");
     await new Promise((r) => setTimeout(r, 500));
   }
 }
@@ -85,7 +93,7 @@ async function pollJob(jid) {
 document.getElementById("btn-preview").onclick = async () => {
   if (!currentPid) return;
   const job = await api(`/api/projects/${currentPid}/preview`, { method: "POST", body: "{}" });
-  const res = await pollJob(job.id);
+  const res = await pollJob(job.job_id || job.id);
   if (res.frames && res.frames.length) {
     const name = res.frames[0].split(/[\\/]/).pop();
     document.getElementById("preview-img").src = `/api/projects/${currentPid}/renders/preview/${name}?t=${Date.now()}`;
@@ -95,7 +103,7 @@ document.getElementById("btn-preview").onclick = async () => {
 document.getElementById("btn-final").onclick = async () => {
   if (!currentPid) return;
   const job = await api(`/api/projects/${currentPid}/final`, { method: "POST", body: "{}" });
-  const res = await pollJob(job.id);
+  const res = await pollJob(job.job_id || job.id);
   if (res.mp4) {
     const name = res.mp4.split(/[\\/]/).pop();
     const vid = document.getElementById("final-video");
