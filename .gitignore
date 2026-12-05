@@ -18,3 +18,10 @@ secrets.json
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/

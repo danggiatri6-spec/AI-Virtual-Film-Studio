@@ -35,13 +35,17 @@ Requires Python 3.11+.
 
 ```powershell
 cd prototype
-py -3.11 -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e .[dev]
 avfs validate examples\living_room_scene.json
 avfs sample examples\living_room_scene.json --actor maya --time 2.5
+avfs render examples\living_room_scene.json --output .\out_frames --fps 10
+avfs export-protocol examples\living_room_scene.json
 pytest
 ```
+
+`avfs render` uses Blender automatically if installed (`blender` on `PATH` or `AVFS_BLENDER_PATH`), and otherwise falls back to the built-in deterministic pure-Python 3D greybox software renderer (`--backend software`).
 
 ## Architecture
 
@@ -77,15 +81,15 @@ Optional actor-execution adapters: SL, then UVW
 
 - [x] Existing platform-neutral actor protocol foundation
 - [x] MVP-01 prototype: film JSON validation and root-transform sampling
-- [ ] MVP-02: reusable asset library and action clip registry
-- [ ] MVP-03: Blender preview renderer
-- [ ] MVP-04: pose tracks, contact targets and camera tracks
+- [x] MVP-02: reusable asset library and action clip registry
+- [x] MVP-03: deterministic greybox preview renderer (built-in software 3D + optional Blender `bpy` adapter)
+- [x] MVP-04: pose tracks, contact targets, gaze, quaternion SLERP, and camera tracks
 - [ ] MVP-05: screenplay-to-performance plan using AI
-- [ ] MVP-06: optional SL adapter
+- [ ] MVP-06: optional SL adapter (protocol export bridge implemented via `avfs export-protocol`)
 - [ ] MVP-07: UVW adapter when its interface is available
 
 ## Status
 
-Early prototype. Film-data validation and basic deterministic transform sampling are committed. The Python tests have been added but have not yet been executed in this environment. No production renderer is claimed yet.
+Runnable deterministic film studio prototype verified on Windows (Python 3.12). Film JSON validation, quaternion SLERP timeline evaluation, performance tracks (`action_tracks`, `pose`, `gaze`, `contacts`), camera cuts, reusable proxy asset registry, pure-Python 3D greybox PNG sequence rendering, optional Blender `bpy` script generation/execution, and `ActorCommand` v0.1 protocol export are all implemented and tested. Blender is not installed in the current verification environment, so live Blender execution remains unverified until Blender is present.
 
 Never commit passwords, API tokens, cookies or session data.
