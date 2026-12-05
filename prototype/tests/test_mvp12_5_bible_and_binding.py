@@ -119,7 +119,14 @@ def test_storyboard_gate_lock_keyframe_inheritance_and_continuity_audit(tmp_path
 
     generate_bible_references(root, "rainy_gate", bible, provider_id="mock")
     lock_res = lock_bible_assets(bible)
-    assert lock_res["count"] == len(bible.characters) + len(bible.environments) + len(bible.props)
+    assert lock_res["count"] == (
+        len(bible.characters)
+        + len(bible.environments)
+        + len(bible.props)
+        + len(bible.costumes)
+        + len(bible.spatial_assets)
+        + len(bible.visual_styles)
+    )
 
     film = plan_storyboard_with_bibles(RAINY_REUNION_SCRIPT, bible=bible, title="雨夜重逢")
     shots = film["scenes"][0]["shots"]
@@ -225,3 +232,84 @@ def test_http_bible_endpoints_end_to_end(tmp_path):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_rainy_reunion_project_asset_lock_and_version_upgrade(tmp_path):
+    from avfs.bible import (
+        LockViolationError,
+        apply_asset_upgrade_policy,
+        create_new_asset_version,
+    )
+
+    root = tmp_path / "projects"
+    proj_dir = root / "rainy_lock_e2e"
+    proj_dir.mkdir(parents=True)
+
+    script_with_phone = RAINY_REUNION_SCRIPT + "\nMaya checks her phone on the coffee table.\n"
+    bible = extract_bibles_from_script_or_film("rainy_lock_e2e", screenplay_text=script_with_phone)
+
+    # All 6 categories exist
+    assert len(bible.characters) == 2
+    assert len(bible.environments) == 1
+    assert len(bible.props) >= 4
+    assert len(bible.costumes) == 2
+    assert len(bible.spatial_assets) == 1
+    assert len(bible.visual_styles) == 1
+
+    generate_bible_references(root, "rainy_lock_e2e", bible, provider_id="mock")
+    lock_bible_assets(bible)
+
+    # Locked asset cannot be silently overwritten
+    with pytest.raises(LockViolationError):
+        generate_bible_references(root, "rainy_lock_e2e", bible, provider_id="mock", target_ids=["CHAR_001"])
+
+    # Generate multiple shots + keyframes inheriting locked v1 assets & AssetManifest
+    film = plan_storyboard_with_bibles(script_with_phone, bible=bible, title="雨夜重逢")
+    shots = film["scenes"][0]["shots"]
+    assert len(shots) >= 2
+    for sh in shots:
+        assert sh["asset_manifest"]["environment_asset"] == {"asset_id": "ENV_001", "version": 1}
+        assert sh["asset_manifest"]["costume_assets"][0]["version"] == 1
+
+    kf_plan = build_keyframe_plan("rainy_lock_e2e", film, shots[0]["id"], count=9, bible=bible)
+    assert kf_plan.asset_manifest is not None
+    assert kf_plan.asset_manifest["character_assets"][0]["version"] == 1
+
+    # Modify Maya's costume -> creates v2, preserves v1 in version_history, keeps old shots on v1
+    ver_res = create_new_asset_version(
+        bible,
+        "COSTUME_001",
+        {"outfit": "深红色丝绒晚礼服", "description": "Maya 晚礼服版本"},
+        film=film,
+    )
+    assert ver_res["old_version"] == 1
+    assert ver_res["new_version"] == 2
+    assert ver_res["parent_asset_id"] == "COSTUME_001:v1"
+    assert "COSTUME_001:v1" in bible.version_history
+    assert len(ver_res["impact"]["impacted_shots"]) == len(shots)
+
+    # Old shots still reference v1 by default
+    for sh in shots:
+        assert sh["character_bindings"][0]["costume_version"] == 1
+
+    # Upgrade only shot[1] to v2, leaving shot[0] on v1
+    up = apply_asset_upgrade_policy(
+        film,
+        asset_id="COSTUME_001",
+        new_version=2,
+        policy="upgrade_selected_shots",
+        selected_shot_ids=[shots[1]["id"]],
+    )
+    assert up["upgraded_shots"] == [shots[1]["id"]]
+    assert shots[0]["character_bindings"][0]["costume_version"] == 1
+    assert shots[1]["character_bindings"][0]["costume_version"] == 2
+    assert shots[1]["needs_regeneration"] is True
+
+    # New shot generated after v2 uses COSTUME_001 v2
+    new_film = plan_storyboard_with_bibles(script_with_phone, bible=bible, title="雨夜重逢新镜头")
+    assert new_film["scenes"][0]["shots"][0]["asset_manifest"]["costume_assets"][0]["version"] == 2
+
+    # Continuity auditor detects AssetManifest reference mismatch
+    shots[0]["asset_manifest"]["actual_input_references"] = ["tampered_ref"]
+    aud = audit_asset_continuity(film, bible)
+    assert aud["summary"]["FAIL"] >= 1

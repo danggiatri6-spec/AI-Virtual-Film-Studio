@@ -63,6 +63,7 @@ class KeyframePlan:
     environment_id: str | None = None
     environment_references: list[str] = field(default_factory=list)
     prop_ids: list[str] = field(default_factory=list)
+    asset_manifest: dict[str, Any] | None = None
 
 
 def plan_uniform_timestamps(start: float, end: float, count: int = DEFAULT_KEYFRAME_COUNT) -> list[float]:
@@ -275,6 +276,7 @@ def build_keyframe_plan(
         environment_id=env_id,
         environment_references=env_refs,
         prop_ids=prop_ids,
+        asset_manifest=dict(target_shot["asset_manifest"]) if target_shot.get("asset_manifest") else None,
     )
 
 

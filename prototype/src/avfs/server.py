@@ -31,7 +31,11 @@ from .ai_director import (
 )
 from .assets import AssetRegistryError
 from .bible import (
+    LockViolationError,
+    apply_asset_upgrade_policy,
+    build_asset_manifest,
     check_bible_readiness,
+    create_new_asset_version,
     extract_bibles_from_script_or_film,
     generate_bible_references,
     load_bible,
@@ -741,6 +745,22 @@ def make_handler(backend: StudioBackend):
                             capabilities=prov.capabilities(),
                             preview_video_path=prev_path,
                         )
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        film_doc = project.load_effective_film(backend.projects_root, pid)
+                        shot_obj = next(
+                            (sh for sc in film_doc.get("scenes", []) for sh in sc.get("shots", []) if sh["id"] == sid),
+                            {"id": sid},
+                        )
+                        manifest = build_asset_manifest(
+                            project_id=pid,
+                            shot_id=sid,
+                            shot=shot_obj,
+                            bible=bible_obj,
+                            provider_id=prov_id,
+                            model_id=prov.capabilities().get("model_id", prov_id),
+                            generation_params={"duration": kf_input.duration, "adapted_mode": adapted.get("selected_input_mode")},
+                        )
                         job = backend.job_manager.submit_job(
                             project_id=pid,
                             job_type="ai_video_generation",
@@ -750,11 +770,16 @@ def make_handler(backend: StudioBackend):
                                 "prompt": kf_input.action_description,
                                 "duration": kf_input.duration,
                                 "reference_assets": [k["asset_id"] for k in kfs if k.get("asset_id")],
+                                "asset_manifest": manifest,
                                 "parameters": {"adapted_input": adapted},
                             },
                             run_async=bool(body.get("run_async", True)),
                         )
-                        return self._send({"job": backend.serialize_job(job), "adapted": adapted}, 202)
+                        audit = audit_asset_continuity(film_doc, bible_obj) if bible_obj else None
+                        return self._send(
+                            {"job": backend.serialize_job(job), "adapted": adapted, "asset_manifest": manifest, "audit": audit},
+                            202,
+                        )
                     if rest.endswith("/shots/generate"):
                         pid = rest[: -len("/shots/generate")].strip("/")
                         doc = mcp_server.get_film(pid)
@@ -1031,6 +1056,33 @@ def make_handler(backend: StudioBackend):
                             slots=body.get("slots"),
                         )
                         return self._send({"project_id": pid, "bible": bible_obj.to_dict(), **res})
+                    if "/bible/assets/" in rest and rest.endswith("/version"):
+                        pid, tail = rest.split("/bible/assets/", 1)
+                        pid = pid.strip("/")
+                        asset_id = tail[: -len("/version")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        bible_obj = load_bible(pdir, project_id=pid)
+                        if bible_obj is None:
+                            raise ValueError("Project Bible not found.")
+                        film = project.load_effective_film(backend.projects_root, pid)
+                        ver_res = create_new_asset_version(bible_obj, asset_id, body.get("updates") or {}, film=film)
+                        save_bible(pdir, bible_obj)
+                        return self._send({"project_id": pid, **ver_res, "bible": bible_obj.to_dict()})
+                    if "/bible/assets/" in rest and rest.endswith("/upgrade"):
+                        pid, tail = rest.split("/bible/assets/", 1)
+                        pid = pid.strip("/")
+                        asset_id = tail[: -len("/upgrade")].strip("/")
+                        pdir = project.resolve_project_dir(backend.projects_root, pid)
+                        film = project.load_effective_film(backend.projects_root, pid)
+                        up_res = apply_asset_upgrade_policy(
+                            film,
+                            asset_id=asset_id,
+                            new_version=int(body.get("new_version", 2)),
+                            policy=str(body.get("policy") or "new_shots_only"),
+                            selected_shot_ids=body.get("selected_shot_ids"),
+                        )
+                        saved = project.save_film(backend.projects_root, pid, film)
+                        return self._send({"project_id": pid, "revision": saved["revision"], **up_res})
                     if rest.endswith("/bible/lock"):
                         pid = rest[: -len("/bible/lock")].strip("/")
                         pdir = project.resolve_project_dir(backend.projects_root, pid)

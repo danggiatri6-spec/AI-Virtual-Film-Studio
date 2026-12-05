@@ -559,15 +559,19 @@ def bind_bibles_to_film(film: dict[str, Any], bible: Any) -> dict[str, Any]:
                     c_refs = cprof.approved_reference_asset_ids()
                     ref_asset_ids.extend(c_refs)
                     char_ids_in_shot.append(cprof.character_id)
+                    costume = bible.get_costume_for_character(cprof.character_id) if hasattr(bible, "get_costume_for_character") else None
                     char_bindings.append(
                         {
                             "character_id": cprof.character_id,
+                            "character_version": getattr(cprof, "version", 1),
+                            "costume_id": costume.costume_id if costume else f"COSTUME_FOR_{cprof.character_id}",
+                            "costume_version": costume.version if costume else 1,
                             "actor_id": aid,
                             "name": cprof.name,
                             "system_marker_color": cprof.system_marker_color,
                             "reference_asset_ids": c_refs,
                             "outfit_version": cprof.current_outfit_state,
-                            "outfit_description": cprof.costume_variants.get(cprof.current_outfit_state, cprof.outfit),
+                            "outfit_description": costume.outfit if costume else cprof.costume_variants.get(cprof.current_outfit_state, cprof.outfit),
                             "action": shot.get("story_beat") or shot.get("description") or "scene_action",
                             "emotion_intent": (ev_act.get("expression") or {}).get("emotion", "thoughtful"),
                             "position": pos,
@@ -588,6 +592,7 @@ def bind_bibles_to_film(film: dict[str, Any], bible: Any) -> dict[str, Any]:
                 prop_bindings.append(
                     {
                         "prop_id": prop.prop_id,
+                        "prop_version": getattr(prop, "version", 1),
                         "object_id": prop.object_id,
                         "name": prop.name,
                         "reference_asset_id": p_ref,
@@ -603,6 +608,7 @@ def bind_bibles_to_film(film: dict[str, Any], bible: Any) -> dict[str, Any]:
             shot["environment"] = env.environment_id if env else sid
             shot["environment_binding"] = {
                 "environment_id": env.environment_id if env else sid,
+                "environment_version": getattr(env, "version", 1) if env else 1,
                 "scene_id": sid,
                 "name": env.name if env else sid,
                 "reference_asset_ids": env_refs,
@@ -611,8 +617,27 @@ def bind_bibles_to_film(film: dict[str, Any], bible: Any) -> dict[str, Any]:
                 "lighting_and_time": env.lighting_and_sources if env else "",
                 "environment_state": env.time_and_weather if env else "",
             }
+            spatial_obj = bible.get_spatial_by_env(env.environment_id) if env and hasattr(bible, "get_spatial_by_env") else None
+            style_obj = bible.visual_styles[0] if getattr(bible, "visual_styles", None) else None
+            shot["spatial_binding"] = {
+                "spatial_id": spatial_obj.spatial_id if spatial_obj else None,
+                "spatial_version": spatial_obj.version if spatial_obj else 1,
+            }
+            shot["visual_style_binding"] = {
+                "style_id": style_obj.style_id if style_obj else None,
+                "style_version": style_obj.version if style_obj else 1,
+            }
             shot["prop_bindings"] = prop_bindings
             shot["input_references"] = list(dict.fromkeys(ref_asset_ids))
+            from .bible import build_asset_manifest
+            shot["asset_manifest"] = build_asset_manifest(
+                project_id=getattr(bible, "project_id", ""),
+                shot_id=shot["id"],
+                shot=shot,
+                bible=bible,
+                provider_id="storyboard_planner",
+                model_id="avfs_planner",
+            )
             char_desc = "; ".join(f"{b['name']}({b['outfit_description']})" for b in char_bindings)
             shot["shot_spec"] = {
                 "shot_number": idx,

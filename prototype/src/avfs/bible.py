@@ -221,14 +221,105 @@ class PropProfile:
         return cls(reference_image=ref, **kwargs)
 
 
+class LockViolationError(ValueError):
+    """Raised when an operation attempts to mutate or overwrite a LOCKED asset without creating a new version."""
+
+
+@dataclass
+class CostumeProfile:
+    """Costume Asset decoupled from permanent Character identity."""
+
+    costume_id: str
+    character_id: str
+    name: str
+    description: str
+    outfit: str = ""
+    shoes: str = ""
+    accessories: str = ""
+    primary_colors: list[str] = field(default_factory=list)
+    reference_images: list[str] = field(default_factory=list)
+    status: str = "DRAFT"
+    version: int = 1
+    locked: bool = False
+    parent_asset_id: str | None = None
+    creation_time: str = field(default_factory=_utc_now)
+    updated_time: str = field(default_factory=_utc_now)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> CostumeProfile:
+        return cls(**{k: data[k] for k in cls.__dataclass_fields__ if k in data})
+
+
+@dataclass
+class SpatialProfile:
+    """Fixed 3D Spatial Asset for an Environment (world coordinates, doors, windows, furniture, camera zones)."""
+
+    spatial_id: str
+    environment_id: str
+    description: str
+    world_coordinate_system: str = "AVFS_Y_UP_METERS"
+    dimensions: list[float] = field(default_factory=lambda: [8.0, 3.0, 8.0])
+    doors_and_windows: str = ""
+    furniture_positions: dict[str, list[float]] = field(default_factory=dict)
+    prop_initial_positions: dict[str, list[float]] = field(default_factory=dict)
+    camera_zones: list[str] = field(default_factory=list)
+    reference_images: list[str] = field(default_factory=list)
+    status: str = "DRAFT"
+    version: int = 1
+    locked: bool = False
+    parent_asset_id: str | None = None
+    creation_time: str = field(default_factory=_utc_now)
+    updated_time: str = field(default_factory=_utc_now)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> SpatialProfile:
+        return cls(**{k: data[k] for k in cls.__dataclass_fields__ if k in data})
+
+
+@dataclass
+class VisualStyleProfile:
+    """Lighting & Visual Style Asset for project-wide cinematic consistency."""
+
+    style_id: str
+    name: str
+    description: str
+    lighting_scheme: str = "室内暖黄主光源 + 窗外冷蓝雨夜环境光"
+    color_grading: str = "暖琥珀高光与冷青蓝阴影对比，电影感低饱和写实"
+    lens_language: str = "35mm-50mm 定焦中景与过肩镜头，稳定推拉"
+    reference_images: list[str] = field(default_factory=list)
+    status: str = "DRAFT"
+    version: int = 1
+    locked: bool = False
+    parent_asset_id: str | None = None
+    creation_time: str = field(default_factory=_utc_now)
+    updated_time: str = field(default_factory=_utc_now)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> VisualStyleProfile:
+        return cls(**{k: data[k] for k in cls.__dataclass_fields__ if k in data})
+
+
 @dataclass
 class ProjectBible:
-    """Container for Character, Environment, and Prop Bibles + revision log."""
+    """Unified Project Asset Bible managing all 6 asset categories + immutable version history."""
 
     project_id: str
     characters: list[CharacterProfile] = field(default_factory=list)
     environments: list[EnvironmentProfile] = field(default_factory=list)
     props: list[PropProfile] = field(default_factory=list)
+    costumes: list[CostumeProfile] = field(default_factory=list)
+    spatial_assets: list[SpatialProfile] = field(default_factory=list)
+    visual_styles: list[VisualStyleProfile] = field(default_factory=list)
+    version_history: dict[str, dict[str, Any]] = field(default_factory=dict)
     revision_log: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -237,6 +328,10 @@ class ProjectBible:
             "characters": [c.to_dict() for c in self.characters],
             "environments": [e.to_dict() for e in self.environments],
             "props": [p.to_dict() for p in self.props],
+            "costumes": [co.to_dict() for co in self.costumes],
+            "spatial_assets": [sp.to_dict() for sp in self.spatial_assets],
+            "visual_styles": [vs.to_dict() for vs in self.visual_styles],
+            "version_history": dict(self.version_history),
             "revision_log": list(self.revision_log),
         }
 
@@ -247,8 +342,29 @@ class ProjectBible:
             characters=[CharacterProfile.from_dict(c) for c in data.get("characters", [])],
             environments=[EnvironmentProfile.from_dict(e) for e in data.get("environments", [])],
             props=[PropProfile.from_dict(p) for p in data.get("props", [])],
+            costumes=[CostumeProfile.from_dict(co) for co in data.get("costumes", [])],
+            spatial_assets=[SpatialProfile.from_dict(sp) for sp in data.get("spatial_assets", [])],
+            visual_styles=[VisualStyleProfile.from_dict(vs) for vs in data.get("visual_styles", [])],
+            version_history=dict(data.get("version_history", {})),
             revision_log=list(data.get("revision_log", [])),
         )
+
+    def get_costume_by_id(self, cid: str) -> CostumeProfile | None:
+        key = cid.strip().lower()
+        return next((c for c in self.costumes if c.costume_id.lower() == key), None)
+
+    def get_costume_for_character(self, character_id: str) -> CostumeProfile | None:
+        key = character_id.strip().lower()
+        matches = [c for c in self.costumes if c.character_id.lower() == key]
+        return matches[-1] if matches else None
+
+    def get_spatial_by_env(self, env_id: str) -> SpatialProfile | None:
+        key = env_id.strip().lower()
+        return next((s for s in self.spatial_assets if s.environment_id.lower() == key or s.spatial_id.lower() == key), None)
+
+    def get_style_by_id(self, style_id: str) -> VisualStyleProfile | None:
+        key = style_id.strip().lower()
+        return next((s for s in self.visual_styles if s.style_id.lower() == key), None)
 
     def get_character_by_id(self, cid_or_actor: str) -> CharacterProfile | None:
         key = cid_or_actor.strip().lower()
@@ -586,11 +702,61 @@ def extract_bibles_from_script_or_film(
         first_scene,
     )
 
+    # Extract Costume Assets (decoupled from Character identity)
+    existing_costumes = {c.costume_id: c for c in (existing_bible.costumes if existing_bible else [])}
+    costumes: list[CostumeProfile] = list(existing_costumes.values())
+    if not costumes:
+        for idx, ch in enumerate(characters, start=1):
+            costumes.append(
+                CostumeProfile(
+                    costume_id=f"COSTUME_{idx:03d}",
+                    character_id=ch.character_id,
+                    name=f"{ch.name} 初始服装",
+                    description=ch.outfit,
+                    outfit=ch.outfit,
+                    shoes=ch.shoes,
+                    accessories=ch.accessories,
+                    primary_colors=list(ch.primary_colors),
+                )
+            )
+
+    # Extract Spatial Assets (fixed 3D coordinate/layout model per environment)
+    spatial_assets: list[SpatialProfile] = list(existing_bible.spatial_assets if existing_bible else [])
+    if not spatial_assets:
+        for idx, env in enumerate(environments, start=1):
+            spatial_assets.append(
+                SpatialProfile(
+                    spatial_id=f"SPATIAL_{idx:03d}",
+                    environment_id=env.environment_id,
+                    description=env.dimensions_and_layout,
+                    doors_and_windows=env.doors_and_windows,
+                    furniture_positions=dict(env.furniture_positions),
+                    prop_initial_positions=dict(env.key_prop_positions),
+                    camera_zones=list(env.camera_directions),
+                )
+            )
+
+    # Extract Visual Style Assets
+    visual_styles: list[VisualStyleProfile] = list(existing_bible.visual_styles if existing_bible else [])
+    if not visual_styles:
+        visual_styles.append(
+            VisualStyleProfile(
+                style_id="STYLE_001",
+                name="雨夜写实电影风格",
+                description="暖黄室内台灯与冷蓝雨夜窗外光对比，写实电影质感",
+                lighting_scheme=environments[0].lighting_and_sources,
+            )
+        )
+
     return ProjectBible(
         project_id=project_id,
         characters=characters,
         environments=environments,
         props=props,
+        costumes=costumes,
+        spatial_assets=spatial_assets,
+        visual_styles=visual_styles,
+        version_history=dict(existing_bible.version_history if existing_bible else {}),
         revision_log=list(existing_bible.revision_log if existing_bible else []),
     )
 
@@ -782,6 +948,24 @@ def lock_bible_assets(bible: ProjectBible, *, target_ids: list[str] | None = Non
                 p.reference_image.status = "LOCKED"
             locked_ids.append(p.prop_id)
 
+    for co in bible.costumes:
+        if targets is None or co.costume_id.lower() in targets or co.character_id.lower() in targets:
+            co.status = "LOCKED"
+            co.locked = True
+            locked_ids.append(co.costume_id)
+
+    for sp in bible.spatial_assets:
+        if targets is None or sp.spatial_id.lower() in targets or sp.environment_id.lower() in targets:
+            sp.status = "LOCKED"
+            sp.locked = True
+            locked_ids.append(sp.spatial_id)
+
+    for vs in bible.visual_styles:
+        if targets is None or vs.style_id.lower() in targets:
+            vs.status = "LOCKED"
+            vs.locked = True
+            locked_ids.append(vs.style_id)
+
     return {"locked_ids": locked_ids, "count": len(locked_ids)}
 
 
@@ -897,6 +1081,10 @@ def generate_bible_references(
     for char in bible.characters:
         if targets and char.character_id.lower() not in targets and char.actor_id.lower() not in targets:
             continue
+        if char.status == "LOCKED":
+            raise LockViolationError(
+                f"Character {char.character_id} v{char.version} is LOCKED. Create a new version before regenerating references."
+            )
         char.status = "GENERATING"
         anchor_paths: list[Path] = []
         for sname in CHARACTER_REFERENCE_SLOTS:
@@ -1011,4 +1199,245 @@ def check_bible_readiness(bible: ProjectBible | None) -> dict[str, Any]:
         "props_total": len(bible.props),
         "props_locked": props_locked,
         "missing": missing,
+    }
+
+
+def analyze_asset_impact(
+    bible: ProjectBible,
+    film: dict[str, Any] | None,
+    asset_id: str,
+    *,
+    keyframe_plans: list[dict[str, Any]] | None = None,
+    video_jobs: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Find all scenes, shots, keyframes, and video jobs referencing an asset."""
+    key = asset_id.strip().upper()
+    scenes_hit: list[str] = []
+    shots_hit: list[str] = []
+    for sc in (film or {}).get("scenes", []):
+        sid = sc["id"]
+        for sh in sc.get("shots", []):
+            hit = False
+            if str(sh.get("environment") or "").upper() == key:
+                hit = True
+            if str((sh.get("environment_binding") or {}).get("environment_id") or "").upper() == key:
+                hit = True
+            if str((sh.get("spatial_binding") or {}).get("spatial_id") or "").upper() == key:
+                hit = True
+            if str((sh.get("visual_style_binding") or {}).get("style_id") or "").upper() == key:
+                hit = True
+            for cb in sh.get("character_bindings") or []:
+                if str(cb.get("character_id") or "").upper() == key or str(cb.get("costume_id") or "").upper() == key:
+                    hit = True
+            for pb in sh.get("prop_bindings") or []:
+                if str(pb.get("prop_id") or "").upper() == key:
+                    hit = True
+            if hit:
+                if sid not in scenes_hit:
+                    scenes_hit.append(sid)
+                if sh["id"] not in shots_hit:
+                    shots_hit.append(sh["id"])
+
+    keyframes_hit: list[str] = []
+    for kp in keyframe_plans or []:
+        if kp.get("shot_id") in shots_hit or str(kp.get("environment_id") or "").upper() == key:
+            keyframes_hit.append(str(kp.get("shot_id")))
+
+    videos_hit: list[str] = []
+    for job in video_jobs or []:
+        manifest = (job.get("input_parameters") or {}).get("asset_manifest") or {}
+        if manifest.get("shot_id") in shots_hit:
+            videos_hit.append(str(job.get("job_id")))
+
+    return {
+        "asset_id": asset_id,
+        "impacted_scenes": scenes_hit,
+        "impacted_shots": shots_hit,
+        "impacted_keyframes": list(dict.fromkeys(keyframes_hit)),
+        "impacted_videos": list(dict.fromkeys(videos_hit)),
+    }
+
+
+def create_new_asset_version(
+    bible: ProjectBible,
+    asset_id: str,
+    updates: dict[str, Any],
+    *,
+    film: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Snapshot the current version of an asset into version_history and create a new version without mutating old shots."""
+    key = asset_id.strip().upper()
+    target_obj: Any = None
+    kind = ""
+    if key.startswith("CHAR_"):
+        target_obj = bible.get_character_by_id(key)
+        kind = "character"
+    elif key.startswith("COSTUME_"):
+        target_obj = bible.get_costume_by_id(key)
+        kind = "costume"
+    elif key.startswith("ENV_"):
+        target_obj = bible.get_environment_by_id(key)
+        kind = "environment"
+    elif key.startswith("PROP_"):
+        target_obj = bible.get_prop_by_id(key)
+        kind = "prop"
+    elif key.startswith("SPATIAL_"):
+        target_obj = bible.get_spatial_by_env(key)
+        kind = "spatial"
+    elif key.startswith("STYLE_"):
+        target_obj = bible.get_style_by_id(key)
+        kind = "visual_style"
+
+    if target_obj is None:
+        raise ValueError(f"Asset '{asset_id}' not found in Project Bible.")
+
+    old_ver = int(getattr(target_obj, "version", 1))
+    snap_key = f"{key}:v{old_ver}"
+    bible.version_history[snap_key] = target_obj.to_dict()
+
+    for k, v in updates.items():
+        if hasattr(target_obj, k) and v is not None and k not in ("version", "parent_asset_id", "character_id", "costume_id"):
+            setattr(target_obj, k, v)
+
+    target_obj.version = old_ver + 1
+    if hasattr(target_obj, "parent_asset_id"):
+        target_obj.parent_asset_id = snap_key
+    if hasattr(target_obj, "locked"):
+        target_obj.locked = False
+    target_obj.status = "REVIEW"
+    if hasattr(target_obj, "updated_time"):
+        target_obj.updated_time = _utc_now()
+    elif hasattr(target_obj, "updated_at"):
+        target_obj.updated_at = _utc_now()
+
+    impact = analyze_asset_impact(bible, film, key)
+    bible.revision_log.append(
+        {
+            "timestamp": _utc_now(),
+            "asset_id": key,
+            "kind": kind,
+            "old_version": old_ver,
+            "new_version": target_obj.version,
+            "parent_asset_id": snap_key,
+            "impact": impact,
+        }
+    )
+    return {
+        "asset_id": key,
+        "kind": kind,
+        "old_version": old_ver,
+        "new_version": target_obj.version,
+        "parent_asset_id": snap_key,
+        "asset": target_obj.to_dict(),
+        "impact": impact,
+    }
+
+
+def apply_asset_upgrade_policy(
+    film: dict[str, Any],
+    *,
+    asset_id: str,
+    new_version: int,
+    policy: str = "new_shots_only",
+    selected_shot_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """Apply explicit upgrade policy (`new_shots_only`, `upgrade_selected_shots`, `upgrade_project`) to existing shots."""
+    if policy not in ("new_shots_only", "upgrade_selected_shots", "upgrade_project"):
+        raise ValueError(f"Unsupported upgrade policy '{policy}'.")
+    if policy == "new_shots_only":
+        return {"policy": policy, "upgraded_shots": [], "needs_regeneration": []}
+
+    key = asset_id.strip().upper()
+    selected = set(selected_shot_ids or [])
+    upgraded: list[str] = []
+    for sc in film.get("scenes", []):
+        for sh in sc.get("shots", []):
+            if policy == "upgrade_selected_shots" and sh["id"] not in selected:
+                continue
+            touched = False
+            for cb in sh.get("character_bindings") or []:
+                if str(cb.get("character_id") or "").upper() == key:
+                    cb["character_version"] = new_version
+                    touched = True
+                if str(cb.get("costume_id") or "").upper() == key:
+                    cb["costume_version"] = new_version
+                    touched = True
+            eb = sh.get("environment_binding") or {}
+            if str(eb.get("environment_id") or "").upper() == key:
+                eb["environment_version"] = new_version
+                touched = True
+            for pb in sh.get("prop_bindings") or []:
+                if str(pb.get("prop_id") or "").upper() == key:
+                    pb["prop_version"] = new_version
+                    touched = True
+            if touched:
+                sh["needs_regeneration"] = True
+                upgraded.append(sh["id"])
+
+    return {"policy": policy, "upgraded_shots": upgraded, "needs_regeneration": upgraded}
+
+
+def build_asset_manifest(
+    *,
+    project_id: str,
+    shot_id: str,
+    shot: dict[str, Any],
+    bible: ProjectBible | None = None,
+    provider_id: str = "unknown",
+    model_id: str = "unknown",
+    generation_params: dict[str, Any] | None = None,
+    prompt_version: str = "v1",
+) -> dict[str, Any]:
+    """Build a complete traceable AssetManifest for any shot, keyframe, image, or video generation task."""
+    char_assets = [
+        {
+            "asset_id": cb.get("character_id"),
+            "version": cb.get("character_version", 1),
+            "system_marker_color": cb.get("system_marker_color"),
+        }
+        for cb in (shot.get("character_bindings") or [])
+    ]
+    costume_assets = [
+        {
+            "asset_id": cb.get("costume_id") or f"COSTUME_FOR_{cb.get('character_id')}",
+            "version": cb.get("costume_version", 1),
+            "character_id": cb.get("character_id"),
+        }
+        for cb in (shot.get("character_bindings") or [])
+    ]
+    eb = shot.get("environment_binding") or {}
+    env_asset = {
+        "asset_id": eb.get("environment_id") or shot.get("environment"),
+        "version": eb.get("environment_version", 1),
+    }
+    prop_assets = [
+        {
+            "asset_id": pb.get("prop_id"),
+            "version": pb.get("prop_version", 1),
+            "state": pb.get("state"),
+        }
+        for pb in (shot.get("prop_bindings") or [])
+    ]
+    sp_bind = shot.get("spatial_binding") or {}
+    vs_bind = shot.get("visual_style_binding") or {}
+    return {
+        "project_id": project_id,
+        "shot_id": shot_id,
+        "character_assets": char_assets,
+        "costume_assets": costume_assets,
+        "environment_asset": env_asset,
+        "prop_assets": prop_assets,
+        "spatial_asset": {
+            "asset_id": sp_bind.get("spatial_id") or (bible.spatial_assets[0].spatial_id if bible and bible.spatial_assets else None),
+            "version": sp_bind.get("spatial_version", 1),
+        },
+        "visual_style_asset": {
+            "asset_id": vs_bind.get("style_id") or (bible.visual_styles[0].style_id if bible and bible.visual_styles else None),
+            "version": vs_bind.get("style_version", 1),
+        },
+        "actual_input_references": list(shot.get("input_references") or []),
+        "provider_id": provider_id,
+        "model_id": model_id,
+        "generation_params": dict(generation_params or {}),
+        "prompt_version": prompt_version,
     }

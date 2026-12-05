@@ -269,6 +269,36 @@ def audit_asset_continuity(
                 if pid and loc:
                     prev_prop_locs[pid] = loc
 
+            # 3b. Asset version & AssetManifest reference check
+            manifest = shot.get("asset_manifest")
+            if manifest:
+                m_refs = set(manifest.get("actual_input_references") or [])
+                s_refs = set(shot.get("input_references") or [])
+                if m_refs != s_refs:
+                    findings.append(
+                        {
+                            "shot_id": shot_id,
+                            "asset_id": None,
+                            "check": "manifest_reference_mismatch",
+                            "status": "FAIL",
+                            "message": f"Shot {shot_id} input_references {sorted(s_refs)} do not match AssetManifest {sorted(m_refs)}.",
+                        }
+                    )
+                for ca in manifest.get("character_assets") or []:
+                    cid = ca.get("asset_id")
+                    ver = int(ca.get("version", 1))
+                    cprof = bible.get_character_by_id(str(cid)) if cid else None
+                    if cprof and ver > cprof.version:
+                        findings.append(
+                            {
+                                "shot_id": shot_id,
+                                "asset_id": cid,
+                                "check": "invalid_asset_version",
+                                "status": "FAIL",
+                                "message": f"Shot {shot_id} references {cid} v{ver}, exceeding Bible v{cprof.version}.",
+                            }
+                        )
+
             # 4. Visual pixel identity check (honestly UNKNOWN if no vision model inspected rendered frames)
             if not visual_inspection_available:
                 findings.append(
