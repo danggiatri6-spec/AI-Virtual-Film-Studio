@@ -30,6 +30,10 @@ All Local Portable and Cloud Web clients communicate with AVFS Python Core throu
 | `GET` | `/api/projects/<pid>/shots` | List structured shots (`shot_id`, `scene_id`, `actors`, `description`, `story_beat`, `production_status`) |
 | `PATCH` | `/api/projects/<pid>/shots/<sid>` | Update shot `description`, `production_status`, `actors`, or `camera` |
 | `POST` | `/api/projects/<pid>/shots/<sid>/regenerate` | Submit `blender_render` or `ai_video_generation` job for a single shot |
+| `POST` | `/api/projects/<pid>/director/plan` | Run AI Director 8-dimension analysis and persist `production_plan.json` |
+| `GET` | `/api/projects/<pid>/director/plan` | Read persisted `ProductionPlan` |
+| `PATCH` | `/api/projects/<pid>/director/plan/shots/<sid>` | Override or confirm a shot's `ShotProductionDecision` |
+| `POST` | `/api/projects/<pid>/director/execute` | Execute `ProductionPlan` via `JobManager` (`film_assembly`) and register MP4 output |
 | `POST` | `/api/projects/<pid>/preview` | Submit `blender_render` preview job |
 | `POST` | `/api/projects/<pid>/final` | Submit `blender_render` final MP4 job |
 | `POST` | `/api/projects/<pid>/generate` | Submit `ai_video_generation` job |

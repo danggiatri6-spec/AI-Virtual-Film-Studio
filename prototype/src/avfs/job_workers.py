@@ -171,7 +171,40 @@ def register_default_executors(
         mreg = MediaAssetRegistry(root)
         out_dir = pdir / "renders" / "assembly"
         mp4_out = out_dir / f"{pdir.name}_hybrid.mp4"
-        report_progress(0.3)
+        report_progress(0.2)
+
+        # If executing a ProductionPlan, materialize any ai_video / hybrid shots that lack media_asset
+        plan_doc = project.get_production_plan(root, job.project_id) if params.get("use_production_plan") else None
+        shot_results: list[dict[str, Any]] = []
+        if plan_doc:
+            dec_map = {d["shot_id"]: d for d in plan_doc.get("decisions", [])}
+            modified_film = False
+            for sc in film.get("scenes", []):
+                for sh in sc.get("shots", []):
+                    dec = dec_map.get(sh["id"])
+                    if not dec:
+                        continue
+                    mode = dec.get("selected_mode", "blender")
+                    if mode in ("ai_video", "hybrid") and not sh.get("media_asset"):
+                        dur = max(1.0, float(sh["end"]) - float(sh["start"]))
+                        tid = provider.generate_video(
+                            sh.get("description") or sh["id"],
+                            duration=dur,
+                        )
+                        asset = provider.retrieve_video(tid, mreg, asset_id=f"{job.project_id}_{sh['id']}_ai")
+                        sh["media_asset"] = asset.asset_id
+                        sh["production_mode"] = "generative" if mode == "ai_video" else "hybrid"
+                        sh["production_status"] = "completed"
+                        modified_film = True
+                        shot_results.append({"shot_id": sh["id"], "mode": mode, "asset_id": asset.asset_id})
+                    elif mode == "blender":
+                        sh["production_mode"] = "deterministic"
+                        sh["production_status"] = "completed"
+                        shot_results.append({"shot_id": sh["id"], "mode": mode, "asset_id": None})
+            if modified_film:
+                project.save_film(root, job.project_id, film)
+
+        report_progress(0.45)
         res = render_hybrid_film(
             film,
             out_dir,
@@ -197,6 +230,7 @@ def register_default_executors(
         return {
             "output_assets": output_assets,
             "result": res,
+            "shot_results": shot_results,
             "executor_metadata": {
                 "provider": res.get("backend", params.get("backend", "auto")),
                 "model": None,
@@ -226,6 +260,7 @@ def register_default_executors(
         )
         report_progress(0.75)
 
+        raw_lines = [ln.strip() for ln in script_text.splitlines() if ln.strip()]
         segments = []
         appearances = []
         transitions = []
@@ -233,11 +268,12 @@ def register_default_executors(
         prev_scene: str | None = None
         for b in plan.beats:
             seg_id = f"seg-{b.beat_index + 1:02d}"
+            seg_summary = raw_lines[b.beat_index] if b.beat_index < len(raw_lines) else b.cause
             segments.append(
                 {
                     "segment_id": seg_id,
                     "beat_index": b.beat_index,
-                    "summary": b.cause,
+                    "summary": seg_summary,
                     "scene_id": b.scene_id,
                     "actors": list(b.actors),
                     "action_intent": b.action_intent,

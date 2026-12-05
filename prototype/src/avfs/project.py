@@ -479,3 +479,26 @@ def save_analysis(projects_root: str | Path, project_id: str, analysis_doc: dict
     meta["updated_at"] = doc["updated_at"]
     _write_meta(pdir, meta)
     return doc
+
+
+def get_production_plan(projects_root: str | Path, project_id: str) -> dict[str, Any] | None:
+    pdir = resolve_project_dir(projects_root, project_id)
+    if not pdir.is_dir():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    pfile = pdir / "production_plan.json"
+    if not pfile.is_file():
+        return None
+    return json.loads(pfile.read_text(encoding="utf-8"))
+
+
+def save_production_plan(projects_root: str | Path, project_id: str, plan_doc: dict[str, Any]) -> dict[str, Any]:
+    pdir = resolve_project_dir(projects_root, project_id)
+    if not pdir.is_dir():
+        raise ProjectError(f"Project '{project_id}' not found.")
+    doc = copy.deepcopy(plan_doc)
+    doc["updated_at"] = _utc_now()
+    (pdir / "production_plan.json").write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
+    meta = _read_meta(pdir)
+    meta["updated_at"] = doc["updated_at"]
+    _write_meta(pdir, meta)
+    return doc

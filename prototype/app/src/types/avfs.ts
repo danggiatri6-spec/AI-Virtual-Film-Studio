@@ -115,6 +115,34 @@ export interface ShotItem {
   production_status: string;
 }
 
+export type DirectorMode = "blender" | "ai_video" | "hybrid" | "external_import" | "manual_review";
+
+export interface ShotProductionDecision {
+  shot_id: string;
+  scene_id: string;
+  dimensions: Record<string, { level: string; reason: string }>;
+  selected_mode: DirectorMode;
+  decision_reason: string;
+  required_capabilities: string[];
+  available_capabilities: string[];
+  unsupported_capabilities: string[];
+  degraded_constraints: string[];
+  fallback_plan: string;
+  confidence: number;
+  user_override: string | null;
+  requires_confirmation: boolean;
+  confirmed: boolean;
+}
+
+export interface ProductionPlan {
+  project_id: string;
+  revision: number;
+  decisions: ShotProductionDecision[];
+  created_at: string;
+  updated_at: string;
+  planner_source: string;
+}
+
 export interface JobErrorInfo {
   code: string;
   message: string;

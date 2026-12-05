@@ -8,10 +8,12 @@ import type {
   JobRecord,
   ProjectDetail,
   ProjectSummary,
+  ProductionPlan,
   RuntimeStatus,
   ScriptAnalysis,
   ScriptDocument,
   ShotItem,
+  ShotProductionDecision,
 } from "../types/avfs";
 import type { PlatformAdapter } from "./types";
 
@@ -125,6 +127,26 @@ export class LocalPlatform implements PlatformAdapter {
 
   regenerateShot(projectId: string, shotId: string): Promise<JobRecord> {
     return this.client.regenerateShot(projectId, shotId);
+  }
+
+  createProductionPlan(projectId: string): Promise<ProductionPlan> {
+    return this.client.createProductionPlan(projectId);
+  }
+
+  getProductionPlan(projectId: string): Promise<ProductionPlan | null> {
+    return this.client.getProductionPlan(projectId);
+  }
+
+  overrideShotDecision(
+    projectId: string,
+    shotId: string,
+    payload: { user_override?: string | null; confirmed?: boolean }
+  ): Promise<{ decision: ShotProductionDecision; plan: ProductionPlan }> {
+    return this.client.overrideShotDecision(projectId, shotId, payload);
+  }
+
+  executeProductionPlan(projectId: string): Promise<JobRecord> {
+    return this.client.executeProductionPlan(projectId);
   }
 
   importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>> {

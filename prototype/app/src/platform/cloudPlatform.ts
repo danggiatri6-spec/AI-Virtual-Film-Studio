@@ -8,10 +8,12 @@ import type {
   JobRecord,
   ProjectDetail,
   ProjectSummary,
+  ProductionPlan,
   RuntimeStatus,
   ScriptAnalysis,
   ScriptDocument,
   ShotItem,
+  ShotProductionDecision,
 } from "../types/avfs";
 import type { PlatformAdapter } from "./types";
 
@@ -230,6 +232,37 @@ export class CloudPlatform implements PlatformAdapter {
   async regenerateShot(projectId: string, shotId: string): Promise<JobRecord> {
     if (this.client) return this.client.regenerateShot(projectId, shotId);
     return this.submitPreview(projectId);
+  }
+
+  async createProductionPlan(projectId: string): Promise<ProductionPlan> {
+    if (this.client) return this.client.createProductionPlan(projectId);
+    return {
+      project_id: projectId,
+      revision: 1,
+      decisions: [],
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      planner_source: "cloud_mock",
+    };
+  }
+
+  async getProductionPlan(projectId: string): Promise<ProductionPlan | null> {
+    if (this.client) return this.client.getProductionPlan(projectId);
+    return null;
+  }
+
+  async overrideShotDecision(
+    projectId: string,
+    shotId: string,
+    payload: { user_override?: string | null; confirmed?: boolean }
+  ): Promise<{ decision: ShotProductionDecision; plan: ProductionPlan }> {
+    if (this.client) return this.client.overrideShotDecision(projectId, shotId, payload);
+    throw new Error(`Cloud mock override not implemented for ${projectId}/${shotId} (${payload.user_override || ""})`);
+  }
+
+  async executeProductionPlan(projectId: string): Promise<JobRecord> {
+    if (this.client) return this.client.executeProductionPlan(projectId);
+    return this.submitFinalRender(projectId);
   }
 
   async importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>> {

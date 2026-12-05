@@ -7,10 +7,12 @@ import type {
   JobRecord,
   ProjectDetail,
   ProjectSummary,
+  ProductionPlan,
   RuntimeStatus,
   ScriptAnalysis,
   ScriptDocument,
   ShotItem,
+  ShotProductionDecision,
 } from "../types/avfs";
 
 export class ApiError extends Error {
@@ -216,6 +218,39 @@ export class CoreApiClient {
         method: "POST",
         body: JSON.stringify({ backend: "auto" }),
       }
+    );
+  }
+
+  async createProductionPlan(projectId: string): Promise<ProductionPlan> {
+    const res = await this.request<{ plan: ProductionPlan }>(
+      `/api/projects/${encodeURIComponent(projectId)}/director/plan`,
+      { method: "POST", body: "{}" }
+    );
+    return res.plan;
+  }
+
+  async getProductionPlan(projectId: string): Promise<ProductionPlan | null> {
+    const res = await this.request<{ plan: ProductionPlan | null }>(
+      `/api/projects/${encodeURIComponent(projectId)}/director/plan`
+    );
+    return res.plan;
+  }
+
+  overrideShotDecision(
+    projectId: string,
+    shotId: string,
+    payload: { user_override?: string | null; confirmed?: boolean }
+  ): Promise<{ decision: ShotProductionDecision; plan: ProductionPlan }> {
+    return this.request<{ decision: ShotProductionDecision; plan: ProductionPlan }>(
+      `/api/projects/${encodeURIComponent(projectId)}/director/plan/shots/${encodeURIComponent(shotId)}`,
+      { method: "PATCH", body: JSON.stringify(payload) }
+    );
+  }
+
+  executeProductionPlan(projectId: string): Promise<JobRecord> {
+    return this.request<JobRecord>(
+      `/api/projects/${encodeURIComponent(projectId)}/director/execute`,
+      { method: "POST", body: JSON.stringify({ backend: "auto", mode: "final" }) }
     );
   }
 

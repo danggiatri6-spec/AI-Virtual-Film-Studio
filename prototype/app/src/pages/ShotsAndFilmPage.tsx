@@ -2,6 +2,15 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { JobStatusBanner } from "../components/JobStatusBanner";
 import { useStudioStore } from "../stores/studioStore";
+import type { DirectorMode } from "../types/avfs";
+
+const MODE_LABELS: Record<DirectorMode, string> = {
+  blender: "3D 精确制作",
+  ai_video: "AI 视频生成",
+  hybrid: "混合制作",
+  external_import: "外部素材",
+  manual_review: "需人工确认",
+};
 
 export function ShotsAndFilmPage() {
   const { adapter, mode, selectedProjectId, setActiveTab } = useStudioStore();
@@ -12,6 +21,12 @@ export function ShotsAndFilmPage() {
   const shotsQuery = useQuery({
     queryKey: ["shots", mode, selectedProjectId],
     queryFn: () => adapter.listShots(selectedProjectId!),
+    enabled: Boolean(selectedProjectId),
+  });
+
+  const planQuery = useQuery({
+    queryKey: ["production-plan", mode, selectedProjectId],
+    queryFn: () => adapter.getProductionPlan(selectedProjectId!),
     enabled: Boolean(selectedProjectId),
   });
 
@@ -27,6 +42,24 @@ export function ShotsAndFilmPage() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["shots", mode, selectedProjectId] });
       void queryClient.invalidateQueries({ queryKey: ["project-detail", mode, selectedProjectId] });
+    },
+  });
+
+  const createPlanMutation = useMutation({
+    mutationFn: () => adapter.createProductionPlan(selectedProjectId!),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["production-plan", mode, selectedProjectId] });
+    },
+  });
+
+  const overrideMutation = useMutation({
+    mutationFn: ({ shotId, userOverride, confirmed }: { shotId: string; userOverride?: string; confirmed?: boolean }) =>
+      adapter.overrideShotDecision(selectedProjectId!, shotId, {
+        user_override: userOverride,
+        confirmed,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["production-plan", mode, selectedProjectId] });
     },
   });
 
@@ -47,8 +80,8 @@ export function ShotsAndFilmPage() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["jobs"] }),
   });
 
-  const renderFinalMutation = useMutation({
-    mutationFn: () => adapter.submitFinalRender(selectedProjectId!),
+  const executePlanMutation = useMutation({
+    mutationFn: () => adapter.executeProductionPlan(selectedProjectId!),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["jobs"] }),
   });
 
@@ -72,6 +105,7 @@ export function ShotsAndFilmPage() {
 
   const shots = shotsQuery.data?.shots ?? [];
   const jobs = jobsQuery.data ?? [];
+  const decisionsById = Object.fromEntries((planQuery.data?.decisions ?? []).map((d) => [d.shot_id, d]));
 
   const latestVideoUrl = (() => {
     const succeeded = jobs.find((j) => j.status === "succeeded" && j.result);
@@ -79,7 +113,9 @@ export function ShotsAndFilmPage() {
     const mp4 = typeof inner?.mp4 === "string" ? inner.mp4 : null;
     if (!mp4) return null;
     const filename = mp4.split(/[\\/]/).pop();
-    return filename ? adapter.resolveMediaUrl(`/api/projects/${selectedProjectId}/renders/final/${filename}`) : null;
+    if (!filename) return null;
+    const folder = succeeded?.job_type === "film_assembly" ? "assembly" : "final";
+    return adapter.resolveMediaUrl(`/api/projects/${selectedProjectId}/renders/${folder}/${filename}`);
   })();
 
   return (
@@ -87,7 +123,9 @@ export function ShotsAndFilmPage() {
       <header className="avfs-page-header">
         <div>
           <h1>镜头与成片</h1>
-          <p className="avfs-muted">将已确认的剧本转化为结构化镜头清单，可编辑镜头描述并生成成片视频。</p>
+          <p className="avfs-muted">
+            生成镜头清单并由 AI 导演制定制作方案，确认后即可一键生成成片视频。
+          </p>
         </div>
         <div className="avfs-detail-actions">
           <button
@@ -100,90 +138,135 @@ export function ShotsAndFilmPage() {
           </button>
           <button
             type="button"
-            className="avfs-btn avfs-btn-primary"
-            disabled={renderFinalMutation.isPending}
-            onClick={() => renderFinalMutation.mutate()}
+            className="avfs-btn avfs-btn-secondary"
+            disabled={createPlanMutation.isPending || shots.length === 0}
+            onClick={() => createPlanMutation.mutate()}
           >
-            {renderFinalMutation.isPending ? "提交中..." : "生成成片"}
+            {createPlanMutation.isPending ? "规划中..." : "AI 导演规划"}
+          </button>
+          <button
+            type="button"
+            className="avfs-btn avfs-btn-primary"
+            disabled={executePlanMutation.isPending || shots.length === 0}
+            onClick={() => executePlanMutation.mutate()}
+          >
+            {executePlanMutation.isPending ? "提交中..." : "生成成片"}
           </button>
         </div>
       </header>
 
-      {generateShotsMutation.isError && (
+      {executePlanMutation.isError && (
         <div className="avfs-error-box" style={{ marginBottom: 12 }}>
           <span>
-            {generateShotsMutation.error instanceof Error
-              ? generateShotsMutation.error.message
-              : "生成镜头失败"}
+            {executePlanMutation.error instanceof Error ? executePlanMutation.error.message : "提交制作失败"}
           </span>
         </div>
       )}
 
       <div className="avfs-works-grid">
         <section className="avfs-card">
-          <h2>镜头清单 ({shots.length})</h2>
+          <h2>镜头与导演方案 ({shots.length})</h2>
           <div className="avfs-job-list">
-            {shots.map((sh) => (
-              <div key={sh.shot_id} className="avfs-job-card">
-                <div className="avfs-job-head">
-                  <strong>{sh.shot_id}</strong>
-                  <span className="avfs-badge">
-                    {sh.scene_id} · {sh.start}s–{sh.end}s
-                  </span>
-                </div>
-                <div className="avfs-item-sub" style={{ margin: "4px 0" }}>
-                  出场人物：{sh.actors.join("、") || "无"} · 状态：{sh.production_status}
-                  {sh.story_beat ? ` · 来源段落：${sh.story_beat}` : ""}
-                </div>
-                {editingShotId === sh.shot_id ? (
-                  <div className="avfs-detail-actions" style={{ marginTop: 6 }}>
-                    <input
-                      type="text"
-                      className="avfs-inline-input"
-                      value={editDesc}
-                      onChange={(e) => setEditDesc(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="avfs-btn avfs-btn-primary"
-                      onClick={() => updateShotMutation.mutate({ shotId: sh.shot_id, description: editDesc })}
-                    >
-                      保存
-                    </button>
-                    <button
-                      type="button"
-                      className="avfs-btn avfs-btn-secondary"
-                      onClick={() => setEditingShotId(null)}
-                    >
-                      取消
-                    </button>
+            {shots.map((sh) => {
+              const dec = decisionsById[sh.shot_id];
+              return (
+                <div key={sh.shot_id} className="avfs-job-card">
+                  <div className="avfs-job-head">
+                    <strong>{sh.shot_id}</strong>
+                    <span className="avfs-badge">
+                      {dec ? MODE_LABELS[dec.selected_mode] || dec.selected_mode : `${sh.start}s–${sh.end}s`}
+                    </span>
                   </div>
-                ) : (
-                  <div className="avfs-job-head" style={{ marginTop: 6, alignItems: "center" }}>
-                    <span>{sh.description}</span>
-                    <div className="avfs-detail-actions">
+                  <div className="avfs-item-sub" style={{ margin: "4px 0" }}>
+                    场景：{sh.scene_id} · 人物：{sh.actors.join("、") || "无"} · 状态：{sh.production_status}
+                  </div>
+                  {dec && (
+                    <div className="avfs-item-sub" style={{ marginBottom: 6 }}>
+                      导演建议：{dec.decision_reason}
+                      {dec.degraded_constraints.length > 0 && `（限制：${dec.degraded_constraints.join("；")}）`}
+                    </div>
+                  )}
+                  {dec && (
+                    <div className="avfs-detail-actions" style={{ marginBottom: 6 }}>
+                      <select
+                        className="avfs-inline-input"
+                        style={{ width: "auto", marginTop: 0 }}
+                        value={dec.selected_mode}
+                        onChange={(e) =>
+                          overrideMutation.mutate({
+                            shotId: sh.shot_id,
+                            userOverride: e.target.value,
+                            confirmed: true,
+                          })
+                        }
+                      >
+                        <option value="blender">3D 精确制作</option>
+                        <option value="ai_video">AI 视频生成</option>
+                        <option value="hybrid">混合制作</option>
+                        <option value="external_import">外部素材</option>
+                        <option value="manual_review">需人工确认</option>
+                      </select>
+                      {dec.requires_confirmation && !dec.confirmed && (
+                        <button
+                          type="button"
+                          className="avfs-btn avfs-btn-primary"
+                          onClick={() => overrideMutation.mutate({ shotId: sh.shot_id, confirmed: true })}
+                        >
+                          确认方案
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {editingShotId === sh.shot_id ? (
+                    <div className="avfs-detail-actions" style={{ marginTop: 6 }}>
+                      <input
+                        type="text"
+                        className="avfs-inline-input"
+                        value={editDesc}
+                        onChange={(e) => setEditDesc(e.target.value)}
+                      />
                       <button
                         type="button"
-                        className="avfs-btn avfs-btn-secondary"
-                        onClick={() => {
-                          setEditingShotId(sh.shot_id);
-                          setEditDesc(sh.description);
-                        }}
+                        className="avfs-btn avfs-btn-primary"
+                        onClick={() => updateShotMutation.mutate({ shotId: sh.shot_id, description: editDesc })}
                       >
-                        编辑描述
+                        保存
                       </button>
                       <button
                         type="button"
                         className="avfs-btn avfs-btn-secondary"
-                        onClick={() => regenShotMutation.mutate(sh.shot_id)}
+                        onClick={() => setEditingShotId(null)}
                       >
-                        重新生成
+                        取消
                       </button>
                     </div>
-                  </div>
-                )}
-              </div>
-            ))}
+                  ) : (
+                    <div className="avfs-job-head" style={{ marginTop: 6, alignItems: "center" }}>
+                      <span>{sh.description}</span>
+                      <div className="avfs-detail-actions">
+                        <button
+                          type="button"
+                          className="avfs-btn avfs-btn-secondary"
+                          onClick={() => {
+                            setEditingShotId(sh.shot_id);
+                            setEditDesc(sh.description);
+                          }}
+                        >
+                          编辑描述
+                        </button>
+                        <button
+                          type="button"
+                          className="avfs-btn avfs-btn-secondary"
+                          onClick={() => regenShotMutation.mutate(sh.shot_id)}
+                        >
+                          重新生成
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </section>
 

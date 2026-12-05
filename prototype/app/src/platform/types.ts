@@ -7,11 +7,13 @@ import type {
   JobRecord,
   ProjectDetail,
   ProjectSummary,
+  ProductionPlan,
   RuntimeEnvironment,
   RuntimeStatus,
   ScriptAnalysis,
   ScriptDocument,
   ShotItem,
+  ShotProductionDecision,
 } from "../types/avfs";
 
 export interface PlatformAdapter {
@@ -50,6 +52,14 @@ export interface PlatformAdapter {
     payload: { description?: string; production_status?: string; expected_revision?: number }
   ): Promise<{ project_id: string; shot_id: string; revision: number }>;
   regenerateShot(projectId: string, shotId: string): Promise<JobRecord>;
+  createProductionPlan(projectId: string): Promise<ProductionPlan>;
+  getProductionPlan(projectId: string): Promise<ProductionPlan | null>;
+  overrideShotDecision(
+    projectId: string,
+    shotId: string,
+    payload: { user_override?: string | null; confirmed?: boolean }
+  ): Promise<{ decision: ShotProductionDecision; plan: ProductionPlan }>;
+  executeProductionPlan(projectId: string): Promise<JobRecord>;
   importScript(projectId: string, script: string, expectedRevision?: number): Promise<Record<string, unknown>>;
   listAssets(assetType?: string): Promise<AssetItem[]>;
   listJobs(projectId?: string): Promise<JobRecord[]>;

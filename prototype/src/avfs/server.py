@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import mcp_server, project
+from .ai_director import CapabilityProfile, evaluate_shot, plan_production, production_plan_to_dict
 from .continuity import check_continuity
 from .film import FilmFormatError
 from .job_workers import register_default_executors
@@ -346,6 +347,11 @@ def make_handler(backend: StudioBackend):
                                     }
                                 )
                         return self._send({"project_id": pid, "revision": doc["revision"], "shots": shots_out})
+                    if rest.endswith("/director/plan"):
+                        pid = rest[: -len("/director/plan")].strip("/")
+                        return self._send(
+                            {"project_id": pid, "plan": project.get_production_plan(backend.projects_root, pid)}
+                        )
                     if rest.endswith("/continuity"):
                         pid = rest[: -len("/continuity")].strip("/")
                         film = project.load_effective_film(backend.projects_root, pid)
@@ -632,6 +638,50 @@ def make_handler(backend: StudioBackend):
                             allow_new_version=True,
                         )
                         return self._send({"asset": asdict(asset), "duplicate": is_dup}, 201)
+                    if rest.endswith("/director/plan"):
+                        pid = rest[: -len("/director/plan")].strip("/")
+                        doc = mcp_server.get_film(pid)
+                        caps = CapabilityProfile.detect(
+                            ai_video_available=bool(body.get("ai_video_available", True)),
+                            ai_video_is_mock=True,
+                        )
+                        plan = plan_production(
+                            pid,
+                            doc["film"],
+                            revision=doc["revision"],
+                            capabilities=caps,
+                            overrides=body.get("overrides"),
+                        )
+                        saved = project.save_production_plan(backend.projects_root, pid, production_plan_to_dict(plan))
+                        return self._send({"project_id": pid, "plan": saved})
+                    if rest.endswith("/director/execute"):
+                        pid = rest[: -len("/director/execute")].strip("/")
+                        plan_doc = project.get_production_plan(backend.projects_root, pid)
+                        if not plan_doc:
+                            doc = mcp_server.get_film(pid)
+                            plan_doc = production_plan_to_dict(plan_production(pid, doc["film"], revision=doc["revision"]))
+                            project.save_production_plan(backend.projects_root, pid, plan_doc)
+                        unconfirmed = [
+                            d["shot_id"]
+                            for d in plan_doc.get("decisions", [])
+                            if d.get("selected_mode") == "manual_review" and not d.get("confirmed")
+                        ]
+                        if unconfirmed and not body.get("skip_unconfirmed"):
+                            raise ValueError(
+                                f"镜头 {', '.join(unconfirmed)} 需要人工审核或确认降级后才能执行生产。"
+                            )
+                        job = backend.job_manager.submit_job(
+                            project_id=pid,
+                            job_type="film_assembly",
+                            input_parameters={
+                                "use_production_plan": True,
+                                "backend": body.get("backend", "auto"),
+                                "mode": body.get("mode", "final"),
+                                "export_mp4": True,
+                            },
+                            run_async=bool(body.get("run_async", True)),
+                        )
+                        return self._send(backend.serialize_job(job), 202)
                     if rest.endswith("/final"):
                         pid = rest[: -len("/final")].strip("/")
                         job = backend.job_manager.submit_job(
@@ -716,6 +766,37 @@ def make_handler(backend: StudioBackend):
                 body = self._read_json()
                 if path.startswith("/api/projects/"):
                     rest = path[len("/api/projects/") :]
+                    if "/director/plan/shots/" in rest:
+                        pid, sid = rest.split("/director/plan/shots/", 1)
+                        pid, sid = pid.strip("/"), sid.strip("/")
+                        plan_doc = project.get_production_plan(backend.projects_root, pid)
+                        if not plan_doc:
+                            raise project.ProjectError(f"ProductionPlan for '{pid}' not found.")
+                        doc = mcp_server.get_film(pid)
+                        film = doc["film"]
+                        target_shot = None
+                        target_scene = None
+                        for sc in film.get("scenes", []):
+                            for sh in sc.get("shots", []):
+                                if sh["id"] == sid:
+                                    target_shot = sh
+                                    target_scene = sc["id"]
+                        if target_shot is None:
+                            raise FilmFormatError(f"Shot '{sid}' not found.")
+                        updated_dec = asdict(
+                            evaluate_shot(
+                                target_scene,
+                                target_shot,
+                                user_override=body.get("user_override"),
+                            )
+                        )
+                        if "confirmed" in body:
+                            updated_dec["confirmed"] = bool(body["confirmed"])
+                        plan_doc["decisions"] = [
+                            updated_dec if d["shot_id"] == sid else d for d in plan_doc.get("decisions", [])
+                        ]
+                        saved_plan = project.save_production_plan(backend.projects_root, pid, plan_doc)
+                        return self._send({"project_id": pid, "decision": updated_dec, "plan": saved_plan})
                     if "/shots/" in rest:
                         pid, sid = rest.split("/shots/", 1)
                         pid, sid = pid.strip("/"), sid.strip("/")
