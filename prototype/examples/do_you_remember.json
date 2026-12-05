@@ -1,0 +1,125 @@
+{
+  "format": "avfs-film",
+  "version": 1,
+  "title": "你还记得吗？",
+  "fps": 24,
+  "scenes": [
+    {
+      "id": "living_room_01",
+      "duration": 6.0,
+      "set": {
+        "asset": "sets.modern_living_room",
+        "units": "meters",
+        "origin": "room_center"
+      },
+      "props": [
+        {
+          "id": "sofa",
+          "asset": "props.sofa_gray",
+          "position": [0.0, 0.0, 1.15],
+          "rotation": [0.0, 180.0, 0.0]
+        },
+        {
+          "id": "coffee-table",
+          "asset": "props.coffee_table_wood",
+          "position": [0.0, 0.0, -0.35],
+          "rotation": [0.0, 0.0, 0.0]
+        },
+        {
+          "id": "lamp",
+          "asset": "props.floor_lamp",
+          "position": [-1.5, 0.0, 1.4],
+          "rotation": [0.0, 0.0, 0.0]
+        }
+      ],
+      "actors": [
+        {
+          "id": "female_lead",
+          "asset": "actors.female_base",
+          "display_name": "女主",
+          "system_marker_color": "#2563EB",
+          "action_tracks": [
+            { "clip": "seated", "start": 0.0, "end": 6.0, "blend_in": 0.0, "blend_out": 0.0, "loop": true }
+          ],
+          "keyframes": [
+            {
+              "time": 0.0,
+              "action": "seated",
+              "transform": { "position": [-0.75, 0.0, 0.45], "rotation": [0.0, 90.0, 0.0] },
+              "expression": { "emotion": "thoughtful", "intensity": 0.7 }
+            },
+            {
+              "time": 2.5,
+              "action": "seated",
+              "transform": { "position": [-0.75, 0.0, 0.45], "rotation": [0.0, 90.0, 0.0] },
+              "gaze": { "target": "male_lead", "weight": 0.95 },
+              "expression": { "emotion": "hopeful", "intensity": 0.8 }
+            },
+            {
+              "time": 4.5,
+              "action": "seated",
+              "transform": { "position": [-0.75, 0.0, 0.45], "rotation": [0.0, 90.0, 0.0] },
+              "gaze": { "target": "male_lead", "weight": 0.9 },
+              "expression": { "emotion": "warm", "intensity": 0.75 }
+            },
+            {
+              "time": 6.0,
+              "action": "seated",
+              "transform": { "position": [-0.75, 0.0, 0.45], "rotation": [0.0, 90.0, 0.0] },
+              "gaze": { "target": "male_lead", "weight": 0.9 },
+              "expression": { "emotion": "warm", "intensity": 0.8 }
+            }
+          ]
+        },
+        {
+          "id": "male_lead",
+          "asset": "actors.male_base",
+          "display_name": "男主",
+          "system_marker_color": "#16A34A",
+          "action_tracks": [
+            { "clip": "seated", "start": 0.0, "end": 2.5, "blend_in": 0.0, "blend_out": 0.2, "loop": true },
+            { "clip": "reach", "start": 2.5, "end": 4.2, "blend_in": 0.2, "blend_out": 0.2, "loop": false },
+            { "clip": "seated", "start": 4.2, "end": 6.0, "blend_in": 0.2, "blend_out": 0.0, "loop": true }
+          ],
+          "keyframes": [
+            {
+              "time": 0.0,
+              "action": "seated",
+              "transform": { "position": [0.75, 0.0, 0.45], "rotation": [0.0, -90.0, 0.0] },
+              "gaze": { "target": "female_lead", "weight": 0.85 },
+              "expression": { "emotion": "sad", "intensity": 0.75 }
+            },
+            {
+              "time": 3.5,
+              "action": "reach",
+              "transform": { "position": [0.68, 0.0, 0.45], "rotation": [0.0, -90.0, 0.0] },
+              "gaze": { "target": "female_lead", "weight": 0.95 },
+              "expression": { "emotion": "nervous", "intensity": 0.85 }
+            },
+            {
+              "time": 6.0,
+              "action": "seated",
+              "transform": { "position": [0.75, 0.0, 0.45], "rotation": [0.0, -90.0, 0.0] },
+              "gaze": { "target": "female_lead", "weight": 0.95 },
+              "expression": { "emotion": "warm", "intensity": 0.8 }
+            }
+          ]
+        }
+      ],
+      "shots": [
+        {
+          "id": "shot-01-ring-reunion",
+          "start": 0.0,
+          "end": 6.0,
+          "description": "夜晚温暖客厅中景双人镜头：女主手握银色旧戒指低头轻问「你还记得吗？」，男主看向戒指停顿，女主抬头直视，男主伸手欲触又停下，女主收回戒指淡淡微笑，男主低声回答「我从来没忘。」",
+          "production_mode": "hybrid",
+          "camera": {
+            "position": [0.0, 1.45, -3.2],
+            "target": [0.0, 0.95, 0.2],
+            "lens_mm": 40.0
+          }
+        }
+      ]
+    }
+  ]
+}

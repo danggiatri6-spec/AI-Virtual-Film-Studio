@@ -112,6 +112,11 @@ ACTION_LIBRARY: dict[str, dict[str, Any]] = {
         "loop": False,
         "description": "Lower pelvis and bend hips/knees into seated posture.",
     },
+    "seated": {
+        "duration": 1.0,
+        "loop": True,
+        "description": "Static seated posture on sofa or chair.",
+    },
     "stand_up": {
         "duration": 1.2,
         "loop": False,
@@ -219,6 +224,9 @@ def evaluate_action_clip(clip_id: str, phase: float) -> dict[str, dict[str, list
             ],
             p,
         )
+
+    if clip_id == "seated":
+        return evaluate_action_clip("sit", 1.0)
 
     if clip_id == "stand_up":
         return evaluate_action_clip("sit", 1.0 - p)
